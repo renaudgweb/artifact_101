@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Étape 7 du MVP : ce que la machine perçoit du monde.
+Ce que la machine perçoit du monde.
 
 Trois sens, sans matériel ajouté : le ciel au-dessus d'elle (Open-Meteo, sans
 clé), la lune (calculée) et son propre corps (les capteurs que Linux expose).
@@ -20,6 +20,8 @@ import time
 import urllib.request
 
 from dotenv import load_dotenv
+
+import console
 
 _ENV_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
 
@@ -41,17 +43,17 @@ SKY = {
 PHASES = ("nouvelle lune", "premier croissant", "premier quartier",
           "gibbeuse croissante", "pleine lune", "gibbeuse décroissante",
           "dernier quartier", "dernier croissant")
-NEW_MOON = 947182440         # 6 janvier 2000, 18 h 14 UTC
-LUNATION = 29.530588853      # jours
+J2000 = 946728000            # 1er janvier 2000 à midi, origine des tables
 
 
 def weather():
     """Le ciel au-dessus de la machine. Données Open-Meteo.com (CC BY 4.0)."""
     load_dotenv(_ENV_PATH)
     place = os.environ.get("LIEU")
-    if not place:
-        raise RuntimeError("LIEU=latitude,longitude manque dans .env")
-    lat, lon = (round(float(x), 1) for x in place.split(","))
+    try:
+        lat, lon = (round(float(x), 1) for x in place.split(","))
+    except (AttributeError, ValueError):
+        raise RuntimeError("LIEU=latitude,longitude manque dans .env") from None
     url = ("https://api.open-meteo.com/v1/forecast"
            f"?latitude={lat}&longitude={lon}&timezone=auto&forecast_days=1"
            "&current=weather_code,temperature_2m,wind_speed_10m,pressure_msl"
@@ -70,15 +72,23 @@ def weather():
 
 
 def moon(now=None):
-    """La phase de la lune.
+    """La phase de la lune, juste à 1 % près.
 
-    ponytail: lunaison moyenne, fausse de 14 h au pire sur sept éclipses ; passer
-    aux termes périodiques de Meeus si une fiche doit un jour dater une éclipse.
+    Angle entre le soleil et elle, corrigé des six plus gros écarts : Jean Meeus,
+    « Astronomical Algorithms », chapitre 48.
     """
-    age = ((time.time() if now is None else now) - NEW_MOON) / 86400 % LUNATION
-    lit = (1 - math.cos(2 * math.pi * age / LUNATION)) / 2
-    return {"lune": f"{PHASES[round(age / LUNATION * 8) % 8]}, "
-                    f"éclairée à {lit * 100:.0f} %"}
+    days = ((time.time() if now is None else now) - J2000) / 86400
+
+    def sin(degrees):
+        return math.sin(math.radians(degrees))
+
+    mean = 297.8502 + 12.190749117 * days
+    of_sun, of_moon = 357.5291 + 0.985600281 * days, 134.9634 + 13.06499295 * days
+    angle = (mean + 6.289 * sin(of_moon) - 2.1 * sin(of_sun)
+             + 1.274 * sin(2 * mean - of_moon) + 0.658 * sin(2 * mean)
+             + 0.214 * sin(2 * of_moon) + 0.11 * sin(mean)) % 360
+    lit = (1 - math.cos(math.radians(angle))) / 2
+    return {"lune": f"{PHASES[round(angle / 45) % 8]}, éclairée à {lit * 100:.0f} %"}
 
 
 def body():
@@ -93,21 +103,32 @@ def body():
             "éveillée_depuis": f"{awake:.0f} h"}
 
 
-SENSES = (weather, moon, body)
+SENSES = {"le ciel": weather, "la lune": moon, "le corps": body}
+
+
+def attempt(name, read, default):
+    """Interroge une source. En panne, elle se signale et se tait."""
+    try:
+        return read()
+    except Exception as exc:
+        print(f"{name} : pas de réponse ({console.why(exc)})", flush=True)
+        return default
 
 
 def perceive():
-    """Tout ce que la machine perçoit. Un sens en panne se signale et se tait :
-    sans réseau ni capteur, elle peut encore décider."""
+    """Tout ce que la machine perçoit. Sans réseau ni capteur, elle peut encore
+    décider."""
     seen = {}
-    for sense in SENSES:
-        try:
-            seen.update(sense())
-        except Exception as exc:
-            print(f"sens indisponible ({sense.__name__}) : {exc}", flush=True)
+    for name, sense in SENSES.items():
+        seen.update(attempt(name, sense, {}))
     return seen
 
 
-if __name__ == "__main__":
+def main():
+    console.parser(__doc__).parse_args()
     for name, value in perceive().items():
         print(f"{name.replace('_', ' ')} : {value}")
+
+
+if __name__ == "__main__":
+    console.run(main)

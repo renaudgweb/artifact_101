@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """
-Compose une fiche « field note » à partir d'un JSON, et l'imprime au besoin.
+Compose une fiche et l'imprime au besoin.
 
-    python make_card.py                        # JSON d'exemple -> artifact_card.png
-    python make_card.py mon.json -o out.png
-    python make_card.py --print                # rend puis imprime (TM-T88III)
+    python make_card.py --oublier              # la fiche d'exemple, pour voir
+    python make_card.py ma_fiche.json -s ma_fiche.png
+    python make_card.py --inventer --imprimer  # demande une fiche à Mistral
 """
-import argparse
 import json
 import sys
 
+import console
 import field_note
 import memory
 import printer
@@ -18,51 +18,51 @@ DEFAULT_JSON = "sample_artifact.json"
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("json_file", nargs="?", default=DEFAULT_JSON)
-    ap.add_argument("-g", "--generate", action="store_true",
-                    help="demande une fiche à Mistral au lieu de lire un JSON")
-    ap.add_argument("-l", "--language", default="anglais")
-    ap.add_argument("--no-memory", action="store_true",
-                    help="ne rien lire ni écrire dans la mémoire SQLite")
-    ap.add_argument("-o", "--output", default="artifact_card.png")
-    ap.add_argument("-p", "--print", dest="do_print", action="store_true",
-                    help="imprime la fiche sur la TM-T88III")
-    ap.add_argument("-d", "--device", default=printer.DEFAULT_DEVICE,
-                    help="port série de l'imprimante (défaut : %(default)s)")
-    ap.add_argument("-b", "--baud", type=int, default=printer.DEFAULT_BAUD,
-                    help="vitesse du port série (défaut : %(default)s)")
-    ap.add_argument("-t", "--threshold", type=int, default=field_note.THRESHOLD,
-                    help="seuil de binarisation ; monter pour un rendu plus "
-                         "gras sur le papier thermique")
+    ap = console.parser(__doc__)
+    ap.add_argument("fiche", nargs="?", default=DEFAULT_JSON,
+                    help="contenu de la fiche, en JSON (d'ordinaire %(default)s)")
+    ap.add_argument("-i", "--inventer", action="store_true",
+                    help="demander une fiche à Mistral au lieu de lire un JSON")
+    ap.add_argument("--oublier", action="store_true",
+                    help="ne rien lire ni écrire dans la mémoire de la machine")
+    ap.add_argument("-s", "--sortie", default="artifact_card.png",
+                    help="image à écrire (d'ordinaire %(default)s)")
+    ap.add_argument("-p", "--imprimer", action="store_true",
+                    help="imprimer la fiche")
+    ap.add_argument("--seuil", type=int, default=field_note.THRESHOLD,
+                    help="de 0 à 255 : plus il est haut, plus les lettres sortent "
+                         "grasses (d'ordinaire %(default)s)")
+    printer.add_port(ap)
     args = ap.parse_args()
 
-    if args.generate:
+    if args.inventer:
+        import decider
         import generator
-        avoid = None if args.no_memory else memory.recent_summaries()
-        data = generator.generate(language=args.language, avoid=avoid)
-        if not args.no_memory:
-            data["silence"] = memory.activity()["minutes_since_last"]
+        data = generator.generate(
+            decider.gather_context(),
+            avoid=None if args.oublier else memory.recent_summaries())
+        if args.oublier:
+            data["number"] = None        # hors mémoire, elle n'a pas de rang
         with open("generated_artifact.json", "w", encoding="utf-8") as fh:
             json.dump(data, fh, ensure_ascii=False, indent=2)
-        print(f"Contenu généré : « {data['title']} »")
+        print(f"Fiche inventée : « {data['title']} »")
     else:
-        data = field_note.load_json(args.json_file)
+        data = field_note.load_json(args.fiche)
 
-    path = field_note.render_card(data, args.output, threshold=args.threshold)
-    print(f"Fiche générée : {path}")
+    path = field_note.render_card(data, args.sortie, threshold=args.seuil)
+    print(f"Fiche composée : {path}")
 
     # enregistrée avant l'impression : une fiche créée existe, même si
     # l'imprimante ne répond pas. `printed` est mis à jour seulement si l'envoi
     # aboutit.
     artifact_id = None
-    if not args.no_memory:
+    if not args.oublier:
         artifact_id, archived = memory.save(data, image_path=path)
-        print(f"Mémoire : #{artifact_id} → {archived}")
+        print(f"Gardée en mémoire : fiche nº {artifact_id}, {archived}")
 
-    if args.do_print:
+    if args.imprimer:
         try:
-            printer.print_image(path, device=args.device, baud=args.baud)
+            printer.print_image(path, device=args.port, baud=args.vitesse)
         except printer.ErreurImprimante as exc:
             sys.exit(f"Impression échouée : {exc}")
         if artifact_id:
@@ -70,4 +70,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    console.run(main)

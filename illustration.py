@@ -13,7 +13,7 @@ import math
 import random
 from itertools import groupby
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 INK = 255
 
@@ -81,10 +81,41 @@ def _draw_flower(d, x, y, r, rnd, busy):
     d.ellipse((x - r * 0.3, y - r * 0.3, x + r * 0.3, y + r * 0.3), fill=INK)
 
 
+def _climb(taken, top, rnd, step=16):
+    """La tige : l'abscisse à chaque hauteur.
+
+    Elle cherche son chemin entre les textes, comme une grimpante, et ne passe
+    derrière l'un d'eux que s'il barre toute la bande. C'est le chemin le moins
+    gêné du bas jusqu'à `top`, calculé rangée par rangée puis assoupli.
+    """
+    cols, first, rows = taken.width // step, top // step, taken.height // step
+    bother = taken.resize((cols, rows), Image.Resampling.BOX)
+    trail, reach = [], [0] * cols
+    for row in range(first, rows):
+        best = [min((reach[c + d] + d * d, c + d) for d in (-2, -1, 0, 1, 2)
+                    if 0 <= c + d < cols) for c in range(cols)]
+        trail.append([came for _, came in best])
+        reach = [cost + bother.getpixel((c, row)) / 6 + 4 * rnd.random()
+                 + 6 * (c in (0, cols - 1)) for c, (cost, _) in enumerate(best)]
+    col = reach.index(min(reach))
+    path = []
+    for came in reversed(trail):
+        path.insert(0, (col + 0.5) * step)
+        col = came[col]
+    path = [sum(near) / len(near) for near in
+            (path[max(0, i - 4):i + 5] for i in range(len(path)))]
+
+    def stem(y):
+        at = min(max(y / step - first - 0.5, 0), len(path) - 1)
+        low, high = path[int(at)], path[min(int(at) + 1, len(path) - 1)]
+        return low + (high - low) * (at % 1)
+    return stem
+
+
 def grow(size, keepout, growth, seed):
     """Masque (255 = trait) d'une plante montant du bas d'une bande `size`.
 
-    `keepout` : boîtes (x0, y0, x1, y1) des textes, que rien ne recouvre.
+    `keepout` : masque (255) des textes, que rien ne recouvre.
     `growth`  : part de la hauteur atteinte, de 0 à 1 ; à 1 la plante fleurit.
     """
     width, height = size
@@ -93,10 +124,8 @@ def grow(size, keepout, growth, seed):
     d = ImageDraw.Draw(img)
 
     # tout ce que la plante doit éviter : les textes, puis ses propres feuilles
-    taken = Image.new("L", size, 0)
+    taken = keepout.filter(ImageFilter.BoxBlur(10)).point(lambda p: 255 if p else 0)
     shade = ImageDraw.Draw(taken)
-    for x0, y0, x1, y1 in keepout:
-        shade.rectangle((x0 - 10, y0 - 10, x1 + 10, y1 + 10), fill=INK)
 
     def busy(points):
         return any(taken.getpixel((int(x), int(y))) for x, y in points
@@ -104,15 +133,7 @@ def grow(size, keepout, growth, seed):
 
     top = int(height * (1 - growth))
 
-    # plusieurs ports possibles : on garde celui qui croise le moins de texte
-    def habit():
-        a, p = rnd.uniform(110, 175), rnd.uniform(0, 2 * math.pi)
-        b, q = rnd.uniform(20, 50), rnd.uniform(0, 2 * math.pi)
-        return lambda y: (width / 2 + a * math.sin(y / 300 + p)
-                          + b * math.sin(y / 113 + q))
-
-    stem = min((habit() for _ in range(300)),
-               key=lambda s: sum(busy([(s(y), y)]) for y in range(top, height, 8)))
+    stem = _climb(taken, top, rnd)
 
     # la fleur s'ouvre à la première place libre depuis la pointe, la tige s'y arrête
     r, bloom = 50, None
@@ -128,7 +149,7 @@ def grow(size, keepout, growth, seed):
     visible = set()
     for hidden, run in groupby(range(top, height), lambda y: busy([(stem(y), y)])):
         run = list(run)
-        if not hidden and len(run) > 50:
+        if not hidden and len(run) > 120:
             visible.update(run)
     for y in visible:
         w = 1.5 + 3.5 * (y - top) / max(1, height - top)
@@ -154,6 +175,5 @@ def grow(size, keepout, growth, seed):
                 break
         y -= rnd.uniform(60, 110)
 
-    for box in keepout:
-        d.rectangle(box, fill=0)
+    img.paste(0, mask=keepout)
     return img

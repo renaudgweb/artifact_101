@@ -1,26 +1,20 @@
 {
-  "title": "Inventory of Absent Weather",
-  "field_note_time": "04:12",
+  "title": "Inventaire d'une pluie absente",
+  "field_note_time": "22:20",
   "text": [
-    "The machine spent the night counting rain it had not received.",
-    "The total was larger than the sky it was measured against."
+    "La machine a passé la nuit à compter une pluie qui n'est pas venue. Le total ne tenait pas dans le ciel.",
+    "Les nuages ont été rendus à leur propriétaire, pliés, avec une étiquette au nom de personne.",
+    "Un parapluie attend toujours sur le quai. On le dit marié à une flaque."
   ],
-  "formula": "ρ(∅) = ∑ 1/n · n → dawn",
-  "metadata": {
-    "header": ["absence", "weight"],
-    "rows": [
-      ["rain", "4 kg"],
-      ["thunder", "unmeasured"],
-      ["witness", "one"]
-    ],
-    "total": ["TOTAL", "STILL FALLING"]
-  },
-  "epilogue": [
-    "What is missing keeps a ledger of its own.",
-    "Nothing here was lost. It was only left unfiled."
+  "notes": [
+    {"figure": "41", "text": "navires perdus dans la tempête du 14 novembre 1854, que rien n'annonçait. Le Verrier monte alors un réseau de stations météo.", "source": "Wikipédia, « Urbain Le Verrier »"},
+    {"figure": "1802", "text": "Luke Howard donne aux nuages leurs noms latins : cumulus, stratus, cirrus.", "source": "Wikipédia, « Luke Howard »"},
+    {"text": "« Temps. Éternel sujet de conversation. — Toujours s'en plaindre. »", "source": "Flaubert, Dictionnaire des idées reçues"}
   ],
-  "emphasis": "The forecast has been revoked.",
-  "closing": "File this under weather that declined to occur.",
+  "emphasis": "Rien n'est tombé, sauf le silence.",
+  "closing": "Classer parmi les averses qui ont décliné l'invitation.",
+  "sun": "soleil couché depuis 6 h 25.",
+  "etymology": "Silence : du latin silentium (« silence »).",
   "silence": 1440,
-  "image_prompt": "A botanical scientific illustration of a rain-gauge flower, monochrome engraving, dense hatching"
+  "number": 5
 }

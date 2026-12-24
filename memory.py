@@ -1,25 +1,26 @@
 #!/usr/bin/env python3
 """
-Étape 5 du MVP : mémoire SQLite des artefacts.
+La mémoire de la machine : toutes ses fiches, dans une base SQLite.
 
-Deux rôles, comme prévu dans `ai_artifact_machine_contexte.md` :
-  - conserver l'historique (fiche complète, image archivée, impression ou non) ;
-  - fournir au générateur ce qu'il a déjà produit, pour qu'il cesse de tourner
+Deux rôles :
+  - garder l'historique (fiche complète, image archivée, imprimée ou non) ;
+  - rappeler à la machine ce qu'elle a déjà fait, pour qu'elle cesse de tourner
     autour des mêmes images.
 
-Le schéma suit celui du document d'origine. `content` conserve le JSON entier
-de la fiche : le rendu peut changer, la trace de ce qui a été créé reste.
+Le contenu entier de chaque fiche est conservé : le rendu peut changer, la trace de
+ce qui a été créé reste.
 
-    python memory.py            # dernières fiches
-    python memory.py --stats
+    python memory.py            # les dernières fiches
+    python memory.py --bilan
 """
-import argparse
 import json
 import os
 import re
 import sqlite3
 import unicodedata
 from datetime import datetime
+
+import console
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(_HERE, "artifacts.db")
@@ -31,7 +32,6 @@ CREATE TABLE IF NOT EXISTS artworks (
     created_at TEXT    NOT NULL,
     title      TEXT    NOT NULL,
     concept    TEXT,
-    prompt     TEXT,
     content    TEXT    NOT NULL,
     image_path TEXT,
     printed    INTEGER NOT NULL DEFAULT 0
@@ -40,8 +40,8 @@ CREATE INDEX IF NOT EXISTS idx_artworks_created ON artworks(created_at DESC);
 """
 
 
-def connect(db_path=DB_PATH):
-    conn = sqlite3.connect(db_path)
+def connect():
+    conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
     return conn
@@ -55,21 +55,18 @@ def _slug(text, max_len=40):
     return (text[:max_len] or "sans_titre")
 
 
-def save(card, image_path=None, printed=False, db_path=DB_PATH):
+def save(card, image_path=None):
     """Enregistre une fiche. Renvoie (id, chemin de l'image archivée)."""
-    conn = connect(db_path)
+    conn = connect()
     with conn:
         cur = conn.execute(
-            "INSERT INTO artworks (created_at, title, concept, prompt, content,"
-            " image_path, printed) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO artworks (created_at, title, concept, content)"
+            " VALUES (?, ?, ?, ?)",
             (
                 datetime.now().isoformat(timespec="seconds"),
-                card.get("title", "Untitled"),
+                card.get("title", "Sans titre"),
                 card.get("concept", ""),
-                card.get("image_prompt", ""),
                 json.dumps(card, ensure_ascii=False),
-                None,
-                int(printed),
             ),
         )
         artifact_id = cur.lastrowid
@@ -93,16 +90,16 @@ def archive_image(src, artifact_id, title):
     return os.path.relpath(dest, _HERE)
 
 
-def mark_printed(artifact_id, db_path=DB_PATH):
-    conn = connect(db_path)
+def mark_printed(artifact_id):
+    conn = connect()
     with conn:
         conn.execute("UPDATE artworks SET printed = 1 WHERE id = ?",
                      (artifact_id,))
     conn.close()
 
 
-def recent(limit=10, db_path=DB_PATH):
-    conn = connect(db_path)
+def recent(limit=10):
+    conn = connect()
     rows = conn.execute(
         "SELECT * FROM artworks ORDER BY id DESC LIMIT ?", (limit,)
     ).fetchall()
@@ -110,25 +107,32 @@ def recent(limit=10, db_path=DB_PATH):
     return rows
 
 
-def recent_summaries(limit=12, db_path=DB_PATH):
+def recent_summaries(limit=12):
     """Titres et concepts déjà produits, pour l'anti-répétition."""
-    rows = recent(limit, db_path)
+    rows = recent(limit)
     out = []
     for r in rows:
         out.append(f"{r['title']}" + (f" — {r['concept']}" if r["concept"] else ""))
     return out
 
 
-def activity(db_path=DB_PATH):
-    """Rythme récent de production, pour le décideur de l'étape 6.
+def recent_notes(limit=20):
+    """Informations déjà imprimées, pour ne pas les ressortir de sitôt."""
+    cards = (json.loads(r["content"]) for r in recent(limit))
+    return {note["text"] for card in cards for note in card.get("notes", ())}
+
+
+def activity():
+    """Rythme récent de production, pour le décideur.
 
     Sans ces repères il répond toujours pareil : rien ne lui dit s'il vient de
-    créer ou s'il se tait depuis des heures.
+    créer ou s'il se tait depuis des heures. `total` compte aussi les fiches
+    effacées : c'est lui qui numérote la suivante.
     """
-    conn = connect(db_path)
+    conn = connect()
     today = datetime.now().strftime("%Y-%m-%d")
     row = conn.execute(
-        "SELECT COUNT(*) AS total,"
+        "SELECT MAX(id) AS total,"
         " SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) AS today,"
         " MAX(created_at) AS last FROM artworks", (today,)
     ).fetchone()
@@ -141,13 +145,16 @@ def activity(db_path=DB_PATH):
     return {
         "total": row["total"] or 0,
         "today": row["today"] or 0,
-        "last_created_at": row["last"],
         "minutes_since_last": minutes,
     }
 
 
-def stats(db_path=DB_PATH):
-    conn = connect(db_path)
+def _when(stamp):
+    return f"{datetime.fromisoformat(stamp):%d/%m/%Y à %H h %M}"
+
+
+def stats():
+    conn = connect()
     row = conn.execute(
         "SELECT COUNT(*) AS n, SUM(printed) AS printed, MIN(created_at) AS first,"
         " MAX(created_at) AS last FROM artworks"
@@ -157,28 +164,30 @@ def stats(db_path=DB_PATH):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("-n", "--limit", type=int, default=10)
-    ap.add_argument("--stats", action="store_true")
+    ap = console.parser(__doc__)
+    ap.add_argument("-n", "--nombre", type=int, default=10,
+                    help="nombre de fiches à montrer (d'ordinaire %(default)s)")
+    ap.add_argument("--bilan", action="store_true",
+                    help="combien de fiches, et depuis quand")
     args = ap.parse_args()
 
-    if args.stats:
+    if args.bilan:
         s = stats()
-        print(f"{s['n'] or 0} fiches, {s['printed'] or 0} imprimées")
+        print(f"Fiches : {s['n'] or 0}, dont imprimées : {s['printed'] or 0}")
         if s["first"]:
-            print(f"de {s['first']} à {s['last']}")
+            print(f"Du {_when(s['first'])} au {_when(s['last'])}")
         return
 
-    rows = recent(args.limit)
+    rows = recent(args.nombre)
     if not rows:
         print("Mémoire vide.")
         return
     for r in rows:
         mark = "imprimée" if r["printed"] else "non imprimée"
-        print(f"{r['id']:4d}  {r['created_at']}  {mark}")
+        print(f"{r['id']:4d}  {_when(r['created_at'])}, {mark}")
         print(f"      « {r['title']} »"
-              + (f" — {r['concept']}" if r["concept"] else ""))
+              + (f" ({r['concept']})" if r["concept"] else ""))
 
 
 if __name__ == "__main__":
-    main()
+    console.run(main)

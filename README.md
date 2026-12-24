@@ -1,10 +1,12 @@
-# AI Artifact Machine
+# Machine à artefacts
 
-Un agent décide de créer une fiche « field note », la compose en image et
-l'imprime sur une Epson TM-T88III (port série, papier 80 mm, coupe automatique).
+Une machine décide seule de créer une fiche, l'écrit, la compose et l'imprime sur une
+Epson TM-T88III (port série, papier de 80 mm, coupe automatique).
 
-Chaque fiche est un mot géant couché sur toute la bande, dont les lettres abritent
-les textes. Tourner le papier d'un quart de tour vers la gauche pour le lire.
+Chaque fiche est un mot géant couché sur toute la bande, dont les lettres abritent les
+textes. Un quart de tour vers la gauche, et il se lit. Une règle y est imprimée :
+**ce qui penche est vrai, le reste est rêvé.** Le romain est la voix du modèle de
+langue, qui invente. L'italique est celle des faits, tous vérifiables, avec leur source.
 
 ## 1. Installation
 
@@ -12,15 +14,14 @@ les textes. Tourner le papier d'un quart de tour vers la gauche pour le lire.
 python3 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
-sudo apt install fonts-liberation fonts-dejavu-core fonts-dejavu-extra
+sudo apt install fonts-dejavu-core fonts-dejavu-extra
 sudo usermod -aG dialout $USER     # accès au port série, puis se reconnecter
 ```
 
-Les polices des fiches sont dans `fonts/` ; DejaVu ne sert qu'aux symboles (∅ ∑ ↺)
-et Liberation qu'à la mire.
+Les polices des fiches sont dans `fonts/` ; DejaVu ne sert qu'aux symboles (∅ ∑ ↺).
 
-`make_card.py --generate` et `agent.py` lisent leurs réglages dans un fichier `.env`
-à la racine, un par ligne :
+Les commandes qui interrogent Mistral lisent leurs réglages dans un fichier `.env` à la
+racine, un par ligne :
 
 ```
 MISTRAL_API_KEY=…
@@ -38,62 +39,82 @@ python TM_88/tm88.py --etat
 
 Réponse attendue : `Contrôle de flux : dsr`, puis « non » partout.
 
-Par défaut, le port est `/dev/ttyUSB0` à 38400 bauds. La vitesse doit être celle
-des interrupteurs DIP de l'imprimante. Avec plusieurs adaptateurs USB-série, le
-numéro du port peut changer d'un démarrage à l'autre : le chemin donné par
+Le port est d'ordinaire `/dev/ttyUSB0`, à 38400 bauds. La vitesse doit être celle des
+interrupteurs DIP de l'imprimante. Avec plusieurs adaptateurs USB-série, le numéro du
+port peut changer d'un démarrage à l'autre : le chemin donné par
 `ls /dev/serial/by-id/` est stable et s'utilise avec `-d`.
 
 ## 3. Imprimer une première fiche
 
 ```bash
-python make_card.py --no-memory --print
+python make_card.py --oublier --imprimer
 ```
 
-Une fiche mesure de 28 à 37 cm et prend 40 à 50 secondes à 38400 bauds.
+Une fiche mesure environ 35 cm et sort en 45 secondes à 38400 bauds.
 
 ## 4. Utiliser le projet
 
 | Commande | Effet |
 |---|---|
-| `python make_card.py mon.json --print` | compose et imprime une fiche écrite à la main |
-| `python make_card.py --generate --print` | demande une fiche à Mistral, puis l'imprime |
-| `python agent.py` | boucle autonome, une sollicitation toutes les 30 minutes |
-| `python agent.py --once --dry-run` | un seul cycle, sans imprimer |
+| `python make_card.py ma_fiche.json --imprimer` | compose et imprime une fiche écrite à la main |
+| `python make_card.py --inventer --imprimer` | demande une fiche à Mistral, puis l'imprime |
+| `python agent.py` | la machine livrée à elle-même : un cycle toutes les 30 minutes |
+| `python agent.py --une-fois --sans-imprimer` | un seul cycle, pour voir |
+| `python memory.py` | les dernières fiches ; `--bilan` les compte |
 | `python senses.py` | ce que la machine perçoit en ce moment |
-| `python calibration.py --print` | mire : densités, traits, corps de texte |
-| `python test_field_note.py` | contrôle du rendu des fiches |
-| `python test_printer.py` | contrôle de l'envoi, sans imprimante ni papier |
-| `python test_senses.py` | contrôle de la perception, sans réseau |
+| `python facts.py` | ce qu'elle pourrait affirmer en ce moment |
+| `python calibration.py --imprimer` | mire : densités, traits, corps de texte |
 
-Les commandes qui impriment acceptent `-d/--device` (port série) et `-b/--baud`
-(vitesse). `make_card.py` accepte aussi `-t/--threshold` : plus il est haut, plus
-le texte est gras.
+Chaque commande s'explique avec `--aide`. Celles qui impriment acceptent `-d/--port` et
+`-b/--vitesse`. `make_card.py --seuil` règle la graisse des lettres, `--oublier` laisse
+la mémoire de la machine intacte.
 
-Dans une fiche écrite à la main, trois champs commandent le dessin (la liste
-complète est en tête de `field_note.py`) :
+Les contrôles se lancent sans imprimante, sans réseau et sans Mistral :
+
+```bash
+for controle in test_*.py; do python "$controle"; done
+```
+
+Dans une fiche écrite à la main, ces champs commandent le dessin (la liste complète est
+en tête de `field_note.py`) :
 
 | Champ | Effet |
 |---|---|
 | `emphasis` | son dernier mot fort, de 4 à 12 lettres, devient le mot géant ; ↺ le remplace dans la phrase |
-| `field_note_time` | la nuit : tout est positif à midi, négatif à minuit |
+| `field_note_time` | la nuit : tout est positif à midi, négatif à minuit ; l'heure s'écrit sur sa limite |
+| `notes` | les faits, dans l'ordre des paragraphes de `text` qui les appellent : `figure` (facultatif, en grand), `text`, `source` |
 | `silence` | minutes depuis la fiche précédente : la plante grandit avec lui et fleurit au bout d'une semaine |
 
-## 5. Ce que la machine perçoit
+## 5. D'où vient ce qui penche
 
-Avant chaque décision, `agent.py` relève l'état du monde (`senses.py`) :
+Le modèle n'écrit jamais un fait. On lui en propose une quinzaine, il choisit par numéro
+ceux dont il part, et le programme les imprime tels quels. Un passage où il glisse un
+chiffre ou un nom propre est écarté.
 
-| Sens | Relevés | Source |
-|---|---|---|
-| le ciel | temps, température, vent, pression, lever et coucher du soleil | [Open-Meteo](https://open-meteo.com/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), gratuit et sans clé pour un usage non commercial |
-| la lune | phase et part éclairée | calculée |
-| son corps | sa température, depuis quand elle est allumée | Linux |
+| Information | Source |
+|---|---|
+| des faits et des citations vérifiés un par un | `facts.json`, avec l'adresse de chaque source |
+| un événement du même jour, une autre année ; le jour républicain | [Wikipédia](https://fr.wikipedia.org/) ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.fr)) |
+| l'origine du mot géant | [Wiktionnaire](https://fr.wiktionary.org/) (CC BY-SA 4.0) |
+| temps, température, vent, pression, lever et coucher du soleil | [Open-Meteo](https://open-meteo.com/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.fr)), gratuit et sans clé pour un usage non commercial |
+| phase de la lune, heure décimale, longueur du papier | calculées par la machine |
+| sa température, depuis quand elle est allumée | Linux |
 
-Un sens en panne est signalé dans le journal, et la machine décide sans lui. Pour
-brancher un vrai capteur (lumière, bruit, présence), écrire dans `senses.py` une
-fonction qui renvoie `{nom: valeur}` et l'ajouter à `SENSES`.
+**Ajouter un fait** : une entrée de plus dans `facts.json`, 140 caractères au plus, avec
+sa source et l'adresse où la vérifier. `python test_facts.py` contrôle la forme ; la
+vérité, elle, se vérifie à la main.
 
-Open-Meteo reçoit la position arrondie au dixième de degré, une dizaine de
-kilomètres. Mistral reçoit les relevés, pas la position.
+**Brancher un capteur** (lumière, bruit, présence) : écrire dans `senses.py` une fonction
+qui renvoie `{nom: valeur}` et l'ajouter à `SENSES`. La machine en tiendra compte pour
+décider ; pour que la fiche le cite, lui donner une phrase dans `facts.measured()`.
+
+Une source en panne est signalée dans le journal, et la machine s'en passe.
+
+**Ce qui sort de la machine** : Open-Meteo reçoit la position arrondie au dixième de
+degré, une dizaine de kilomètres. Wikipédia et le Wiktionnaire reçoivent la date et le
+mot géant. Mistral reçoit les relevés et les titres des fiches passées. La position n'y
+est pas, mais les heures du soleil la laissent deviner. Elles s'impriment aussi sur la
+fiche : y penser avant d'en publier une photo.
 
 ## 6. Si rien ne sort
 
@@ -104,12 +125,13 @@ kilomètres. Mistral reçoit les relevés, pas la position.
 | `Capot ouvert`, `Plus de papier` | refermer le capot, changer le rouleau |
 | `L'imprimante signale une erreur` | voyant ERROR : éteindre puis rallumer l'imprimante |
 | `L'imprimante reste occupée` | papier ou capot pendant l'impression ; l'envoi attend 2 minutes avant d'abandonner |
+| `le serveur a répondu 401` ou `403` | clé Mistral fausse, ou modèle absent de l'abonnement (`-m`) |
 
-Une fiche qui n'a pas pu sortir reste en mémoire, marquée « non imprimée »
-(`python memory.py`). Après une impression interrompue il n'y a rien à faire : la
-suivante remet l'imprimante en ordre avant de commencer.
+Une fiche qui n'a pas pu sortir reste en mémoire, marquée « non imprimée ». Après une
+impression interrompue il n'y a rien à faire : la suivante remet l'imprimante en ordre
+avant de commencer.
 
-Ne pas lancer deux impressions en même temps (par exemple `make_card.py --print`
+Ne pas lancer deux impressions en même temps (par exemple `make_card.py --imprimer`
 pendant que `agent.py` imprime) : les deux fiches se mélangeraient.
 
 ## Licence

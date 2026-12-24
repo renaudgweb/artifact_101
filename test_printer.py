@@ -101,8 +101,9 @@ def expect_error(word, call, *args, **kwargs):
 def main():
     path = os.path.join(tempfile.mkdtemp(), "card.png")
     field_note.render_card(field_note.load_json("sample_artifact.json"), path)
-    # Pillow : 1 = blanc ; ESC/POS : 1 = noir
-    pixels = bytes(b ^ 0xFF for b in Image.open(path).tobytes())
+    # Pillow : 1 = blanc ; ESC/POS : 1 = noir. Du blanc complète la dernière tranche
+    card = Image.open(path)
+    pixels = bytes(b ^ 0xFF for b in card.tobytes()) + bytes(-card.height % 8 * 64)
 
     # port absent : à tester avec le vrai pyserial, avant de le remplacer
     expect_error("inutilisable", printer.print_image, path, "/dev/ttyINEXISTANT")
@@ -113,7 +114,7 @@ def main():
 
     # hauteur quelconque : complétée par du blanc ; tout noir : aucune bonne coupe
     other = os.path.join(os.path.dirname(path), "other.png")
-    for image in (Image.open(path).crop((0, 0, 512, 301)), Image.new("1", (512, 999))):
+    for image in (card.crop((0, 0, 512, 301)), Image.new("1", (512, 999))):
         image.save(other)
         ink = bytes(b ^ 0xFF for b in image.tobytes())
         port = FakePort(*READY, *READY)

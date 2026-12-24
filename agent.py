@@ -1,25 +1,22 @@
 #!/usr/bin/env python3
 """
-La machine, en fonctionnement autonome.
+La machine, livrée à elle-même.
 
-Boucle du document d'origine : à intervalle régulier, demander à l'entité si
-elle veut créer. Si oui, générer la fiche, la composer, l'imprimer, la garder
-en mémoire. Sinon, ne rien faire et attendre.
+À intervalle régulier, elle se demande si elle veut créer. Si oui, elle écrit une
+fiche, la compose, la garde en mémoire et l'imprime. Sinon, elle se tait jusqu'à la
+fois suivante.
 
-    python agent.py --once --dry-run     # un cycle, sans imprimer
-    python agent.py                      # toutes les 30 minutes
-    python agent.py -i 5 --max-per-day 4
+    python agent.py --une-fois --sans-imprimer    # un cycle, pour voir
+    python agent.py                               # toutes les 30 minutes
+    python agent.py -i 5 --par-jour 4
 
-Un cycle ne doit jamais tuer la boucle : la machine est censée tourner seule
-sur un Raspberry Pi. Réseau coupé, quota dépassé, imprimante endormie — on
-journalise et on attend le cycle suivant.
+Une panne ne l'arrête jamais, car elle tournera seule sur un Raspberry Pi : réseau
+coupé, quota dépassé, imprimante endormie, elle le note et attend le cycle suivant.
 """
-import argparse
 import datetime
-import sys
 import time
-import traceback
 
+import console
 import decider
 import field_note
 import generator
@@ -38,39 +35,38 @@ def log(message):
 
 def run_once(args):
     """Un cycle complet. Renvoie True si une fiche a été créée."""
-    activity = memory.activity()
-    if activity["today"] >= args.max_per_day:
-        log(f"plafond du jour atteint ({activity['today']}/{args.max_per_day})")
+    today = memory.activity()["today"]
+    if today >= args.par_jour:
+        log(f"plafond du jour atteint : {today} sur {args.par_jour}")
         return False
 
-    decision = decider.decide(model=args.model)
+    context = decider.gather_context()
+    decision = decider.decide(context=context, model=args.mistral)
     if not decision.should_print:
-        log(f"se tait — {decision.reason}")
+        log(f"se tait : {decision.reason}")
         return False
 
-    log(f"crée — {decision.concept}")
+    log(f"crée : {decision.concept}")
 
     card = generator.generate(
-        language=args.language,
-        # le concept vient du décideur : il oriente la fiche sans l'écrire
-        extra_context=f"Le sujet retenu : {decision.concept}",
-        model=args.model,
+        context,
+        subject=decision.concept,
+        model=args.mistral,
         avoid=memory.recent_summaries(),
     )
-    card["silence"] = activity["minutes_since_last"]    # la plante a poussé d'autant
     path = field_note.render_card(card, CARD_PATH)
     artifact_id, archived = memory.save(card, image_path=path)
-    log(f"« {card['title']} » → #{artifact_id} {archived}")
+    log(f"« {card['title']} », fiche nº {artifact_id}, {archived}")
 
-    if args.dry_run:
-        log("dry-run : pas d'impression")
+    if args.sans_imprimer:
+        log("rien n'est imprimé, comme demandé")
         return True
 
     try:
-        printer.print_image(path, device=args.device, baud=args.baud)
+        printer.print_image(path, device=args.port, baud=args.vitesse)
         memory.mark_printed(artifact_id)
         log("imprimée")
-    except Exception as exc:
+    except printer.ErreurImprimante as exc:
         # la fiche existe déjà en mémoire, marquée non imprimée : elle pourra
         # être ressortie plus tard sans être régénérée
         log(f"impression échouée, fiche conservée : {exc}")
@@ -78,41 +74,33 @@ def run_once(args):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("-i", "--interval", type=float,
-                    default=DEFAULT_INTERVAL_MIN,
-                    help="minutes entre deux sollicitations (défaut : 30)")
-    ap.add_argument("--once", action="store_true", help="un seul cycle")
-    ap.add_argument("--dry-run", action="store_true",
-                    help="tout faire sauf imprimer")
-    ap.add_argument("--max-per-day", type=int, default=DEFAULT_MAX_PER_DAY,
-                    help="garde-fou : fiches maximum par jour")
-    ap.add_argument("-m", "--model", default=generator.MODEL)
-    ap.add_argument("-l", "--language", default="anglais")
-    ap.add_argument("-d", "--device", default=printer.DEFAULT_DEVICE,
-                    help="port série de l'imprimante (défaut : %(default)s)")
-    ap.add_argument("-b", "--baud", type=int, default=printer.DEFAULT_BAUD,
-                    help="vitesse du port série (défaut : %(default)s)")
+    ap = console.parser(__doc__)
+    ap.add_argument("-i", "--intervalle", type=float,
+                    default=DEFAULT_INTERVAL_MIN, metavar="MINUTES",
+                    help="attente entre deux cycles (d'ordinaire %(default)s)")
+    ap.add_argument("--une-fois", action="store_true", help="un seul cycle")
+    ap.add_argument("--sans-imprimer", action="store_true",
+                    help="tout faire, sauf imprimer")
+    ap.add_argument("--par-jour", type=int, default=DEFAULT_MAX_PER_DAY, metavar="FICHES",
+                    help="nombre de fiches à ne pas dépasser (d'ordinaire %(default)s)")
+    generator.add_model(ap)
+    printer.add_port(ap)
     args = ap.parse_args()
 
-    if args.once:
+    if args.une_fois:
         run_once(args)
         return
 
-    log(f"démarrage — sollicitation toutes les {args.interval} min, "
-        f"plafond {args.max_per_day}/jour")
+    log(f"éveillée : un cycle toutes les {args.intervalle:g} min, "
+        f"{args.par_jour} fiches par jour au plus")
     while True:
         try:
             run_once(args)
-        except KeyboardInterrupt:
-            log("arrêt")
-            return
-        except Exception:
+        except Exception as exc:
             # une panne passagère ne doit pas arrêter la machine
-            log("cycle en erreur :")
-            traceback.print_exc(file=sys.stdout)
-        time.sleep(args.interval * 60)
+            log(f"cycle en erreur : {console.report(exc)}")
+        time.sleep(args.intervalle * 60)
 
 
 if __name__ == "__main__":
-    main()
+    console.run(main)

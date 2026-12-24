@@ -31,6 +31,14 @@ DEFAULT_BAUD = 38400         # doit suivre les interrupteurs DIP de l'imprimante
 SLICE = 192                  # lignes par tranche : les 12 Ko que l'imprimante garde
 
 
+def add_port(ap):
+    """Les options d'une commande qui imprime."""
+    ap.add_argument("-d", "--port", default=DEFAULT_DEVICE,
+                    help="port série de l'imprimante (d'ordinaire %(default)s)")
+    ap.add_argument("-b", "--vitesse", type=int, default=DEFAULT_BAUD,
+                    help="vitesse du port série, en bauds (d'ordinaire %(default)s)")
+
+
 def _check_state(p):
     """Lève une erreur explicite si l'imprimante n'est pas en état d'imprimer."""
     state = p.etat()         # lève déjà ErreurImprimante si elle est muette
@@ -91,8 +99,7 @@ def print_image(path, device=DEFAULT_DEVICE, baud=DEFAULT_BAUD):
         with Imprimante(device, baud) as p:
             if _check_state(p)["papier_presque_vide"]:
                 print("Papier bientôt épuisé : prévois un rouleau.")
-            print(f"Envoi de {size} octets à {baud} bauds, "
-                  f"soit ~{size * 10 / baud:.0f}s")
+            print(f"Envoi à l'imprimante : {size * 10 / baud:.0f} secondes environ")
             p.brut(resync)
             for top, end in _slices(page):
                 # l'imprimante lit colonne par colonne ; 1 = noir, à l'inverse de Pillow
@@ -106,5 +113,5 @@ def print_image(path, device=DEFAULT_DEVICE, baud=DEFAULT_BAUD):
         # termios.error n'hérite pas d'OSError : pyserial la laisse passer quand
         # l'adaptateur USB est débranché en plein envoi
         raise ErreurImprimante(
-            f"Port série {device} inutilisable ({exc}) : adaptateur USB "
+            f"Port série {device} inutilisable : adaptateur USB "
             "branché ? utilisateur dans le groupe dialout ?") from exc

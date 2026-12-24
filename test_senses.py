@@ -35,7 +35,7 @@ def main():
         stamp = datetime.fromisoformat(when).replace(tzinfo=timezone.utc).timestamp()
         got = senses.moon(stamp)["lune"]
         assert got.startswith(phase), (when, got)
-        assert abs(int(got.split()[-2]) - lit) <= 8, (when, got)
+        assert abs(int(got.split()[-2]) - lit) <= 1, (when, got)
 
     asked = []
 
@@ -71,7 +71,7 @@ def main():
     decider.memory.activity = lambda: {"total": 0, "today": 0, "minutes_since_last": None}
     os.environ["LIEU"], urllib.request.urlopen = "52.5,13.4", answering
     told = decider._format_context(decider.gather_context())
-    for line in ("ciel : nuages épars", "lune : ", "minutes depuis la derniere : jamais"):
+    for line in ("ciel : nuages épars", "lune : ", "minutes depuis la dernière : jamais"):
         assert line in told, told
 
     print("senses : tout est bon")

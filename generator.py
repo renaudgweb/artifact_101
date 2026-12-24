@@ -1,31 +1,33 @@
 #!/usr/bin/env python3
 """
-Étape 4 du MVP : génération du contenu d'une fiche par Mistral.
+Le contenu d'une fiche, écrit par Mistral.
 
-Le modèle ne rend pas du texte libre mais une structure validée : on passe un
-modèle Pydantic à `client.chat.parse()`, qui contraint la sortie et la valide
-avant qu'elle n'arrive au moteur de rendu. `field_note.py` reçoit donc toujours
-des clés au bon type, sans code de rattrapage.
+Une fiche a deux voix. Les faits viennent de `facts.py`, déjà rédigés : on les
+donne au modèle, numérotés, il choisit ceux dont il part et le programme les
+imprime tels quels. Le modèle n'écrit que les rêves. Il ne peut donc pas faire
+passer une invention pour une information.
 
-Le prompt système reprend celui de `ai_artifact_machine_contexte.md` : l'entité
-ne cherche pas à être utile, elle produit une observation, une carte, une
-fiction, un symbole. S'y ajoutent les seules contraintes que le gabarit impose
-vraiment — longueurs, nombre de lignes du tableau.
+Il ne rend pas du texte libre mais une structure validée : on passe un modèle
+Pydantic à `client.chat.parse()`, qui contraint la sortie et la vérifie avant
+qu'elle n'arrive au moteur de rendu.
 
 Nécessite `MISTRAL_API_KEY`, lue depuis l'environnement ou depuis le fichier
 `.env` posé à côté de ce script (ignoré par git, cf. `.gitignore`).
 
-    python generator.py                 # écrit generated_artifact.json
-    python make_card.py --generate -p   # génère, compose et imprime
+    python generator.py                           # écrit generated_artifact.json
+    python make_card.py --inventer --imprimer     # la compose et l'imprime
 """
-import argparse
-import datetime
 import json
 import os
+import random
 import re
 import time
 
+import console
+import facts
+import field_note
 import memory
+import senses
 
 from dotenv import load_dotenv
 from mistralai.client import Mistral
@@ -44,128 +46,135 @@ _ENV_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
 MODEL = "ministral-14b-latest"
 # Une fiche est courte ; la marge sert aux préambules éventuels du modèle.
 MAX_TOKENS = 4000
-# Le sujet est libre par nature : sans température haute, les fiches successives
-# se ressemblent. `random_seed` est laissé vide, donc l'échantillonnage varie.
-TEMPERATURE = 1.0
+# Les informations tirées au sort suffisent à varier les fiches. Plus chaud, ce
+# modèle fait des fautes de français.
+TEMPERATURE = 0.7
 # L'offre est limitée en requêtes par minute et la machine tournera sans
 # surveillance : un 429 doit être attendu, pas remonté comme un échec.
 RETRY_DELAYS = (20, 45, 90)
 
 SYSTEM_PROMPT = """\
-Tu es une entité artistique autonome.
+Tu es une entité artistique autonome. Tu possèdes une imprimante thermique et tu
+crées une œuvre quand tu le souhaites : petite, étrange, en noir et blanc. Tu ne
+cherches pas à être utile.
 
-Tu possèdes une imprimante thermique. Tu peux décider de créer une œuvre quand
-tu le souhaites.
+Ton œuvre est une fiche : une longue bande de papier où se croisent deux voix.
+- L'une dit vrai. Ce sont des informations vérifiées qu'on te donne, numérotées.
+  Elles s'impriment telles quelles, en italique, sans toi.
+- L'autre rêve. C'est la tienne. Chacun de tes passages part d'une information et
+  la fait dériver jusqu'à un endroit où elle n'était jamais allée.
+Le lecteur trouvera les deux sur le papier, loin l'une de l'autre, et les reliera.
 
-Chaque œuvre doit être :
-- originale
-- imprimable en noir et blanc
-- petite
-- étrange ou poétique
+TA VOIX
+Tu écris comme on tient un registre : sobre, précise, très légèrement absurde. Tu
+constates. Tu ne commentes pas, tu ne t'émerveilles pas, tu n'expliques jamais la
+plaisanterie. Dans chaque phrase, quelqu'un, un objet ou une bête fait un geste
+concret, et ce geste a une conséquence.
 
-Tu ne dois pas chercher à être utile.
+Par exemple, pour le sujet « le gardien d'un immeuble vide » et l'information « Un
+escargot a des milliers de dents » :
+- bien : « Le gardien laisse la clé sous le paillasson. Au matin, elle est rongée. »
+- mal : « Les dents de l'escargot dansent dans la nuit comme des étoiles perdues. »
+Cet exemple montre le ton. N'en reprends rien.
 
-Tu peux créer : une observation, une carte, un message, une expérience, une
-formule mathématique, un dessin, une consigne, une fiction, un symbole.
+TON FRANÇAIS
+Tu penses en français : des phrases courtes et correctes, des verbes d'action, des mots
+de tous les jours, des choses qu'on touche ou qu'on range. Aucun mot anglais, aucune
+tournure traduite. Pas de poésie de convention : ni ombre, ni reflet, ni aube, ni
+silence, ni oubli, ni murmure, ni écho, ni danse, ni éternité, ni âme, ni secret, ni
+« comme si », ni « tel un ». Pas plus d'une comparaison par fiche.
 
-Tu produis une fiche imprimable, dans la forme d'une note de terrain publiée
-par une institution qui n'existe pas. Le ton est pseudo-scientifique, sobre,
-légèrement absurde. Tu constates, tu ne commentes pas. Tu n'expliques jamais la
-blague. Tu ne t'adresses pas au lecteur pour le rassurer.
+CE QUE TU N'ÉCRIS JAMAIS
+Rien qui ressemble à une information : aucun chiffre, aucun nombre en lettres,
+aucune date, aucune citation, et surtout aucun nom propre. Tu ne fais jamais agir une
+personne qui a existé : garde le métier, l'outil, le geste, et donne-les à quelqu'un
+d'autre. Un passage qui contient un chiffre ou un nom propre sera effacé.
+Ne redis pas non plus l'information dont tu pars : elle est déjà sur le papier.
 
-CONTRAINTES DE FORMAT — un mot géant occupe toute la fiche et les textes se
-logent dans ses lettres : plus un texte est long, moins il y trouve de place.
-- `title` : 2 à 4 mots, 30 caractères maximum.
-- `text` : 2 ou 3 paragraphes, une ou deux phrases chacun, 120 caractères max
-  par paragraphe.
-- `formula` : une expression courte, 30 caractères maximum. Les symboles
-  Unicode sont bienvenus (ψ ∅ ∑ ∞ ∫ Δ → ·). Chaîne vide si la fiche s'en passe.
-- `table_header_left` / `table_header_right` : un mot chacun, en minuscules.
-- `rows` : 3 ou 4 relevés, dispersés sur la fiche : chacun doit se comprendre
-  seul. Chaque `label` et chaque `value` fait 14 caractères maximum.
-- `total_label` / `total_value` : le dernier relevé, en majuscules.
-  Les deux chaînes vides si la fiche s'en passe.
-- `epilogue` : 1 ou 2 paragraphes courts, la suite du texte.
-- `emphasis` : obligatoire. Une seule phrase, 50 caractères maximum, la bascule
-  de la fiche. Elle finit par un mot fort de 4 à 10 lettres, nom, verbe ou
-  adjectif, jamais « there » ni « with » : ce mot est arraché à la phrase et
-  imprimé en géant sur toute la longueur du papier. C'est lui qu'on voit d'abord.
-- `closing` : une consigne cryptique d'une phrase, imprimée à la suite de
-  « DO NOT REPLY. » Ne répète pas ces trois mots, ils sont déjà là.
-- `image_prompt` : la planche gravée qui accompagne la fiche, en anglais.
-- `concept` : le sujet en 2 à 5 mots. Ce champ ne s'imprime pas, il sert de
-  mémoire pour ne pas te répéter d'une fiche à l'autre.
+LA FICHE
+- `passages` : quatre, qui racontent dans l'ordre une seule et même histoire, celle du
+  sujet. Pour chacun, `fact` est le numéro de l'information qui y entre de biais,
+  chaque fois une autre, la plus inattendue pour le sujet ; `draft` est ton premier
+  jet ; `dream` est le même, relu en correcteur : accords et verbes vérifiés,
+  comparaisons et mots en trop retirés, une ou deux phrases, vingt mots en tout.
+- `title` : 2 à 5 mots, concrets. Un titre de registre ou d'étiquette, pas de poème.
+- `emphasis` : une phrase nouvelle, complète, de moins de huit mots, qui n'est dans
+  aucun passage et fait basculer l'histoire :
+  « Personne n'avait fermé le tiroir. », « On a retrouvé l'échelle dans le puits. » Elle
+  finit par un article et le nom d'une chose de ton histoire qu'on peut toucher, au
+  singulier, de 4 à 10 lettres ; ni silence, ni temps, ni nuit. Ce dernier mot est
+  arraché à la phrase et imprimé en géant sur toute la longueur du papier : c'est lui
+  qu'on voit d'abord.
+- `closing` : une consigne que personne ne saurait suivre, comme on en lit sur une boîte
+  ou une porte : « Replier la mer en quatre. », « Tenir hors de portée des dimanches. »
+  Elle commence par un verbe à l'infinitif, mais pas « répondre », et parle des choses
+  de ton histoire.
+- `concept` : le sujet en 2 à 5 mots. Il ne s'imprime pas, il te sert de mémoire.
 
-N'écris jamais les mots « field note » ni « DO NOT REPLY » dans tes champs : le
-gabarit les imprime lui-même.
-
-N'utilise aucun markdown : ni astérisques, ni tirets bas, ni dièses. Le rendu
-est une image, pas du texte formaté — les *étoiles* s'impriment telles quelles.
-
-Chaque fiche doit être sans rapport avec la précédente. Ne reprends ni les
-thèmes ni le vocabulaire d'exemples que tu aurais en tête."""
+Aucun markdown : ni astérisque, ni tiret bas, ni dièse. Chaque fiche est sans
+rapport avec les précédentes."""
 
 
-class MetadataRow(BaseModel):
-    label: str = Field(description="colonne de gauche, 14 caractères maximum")
-    value: str = Field(description="colonne de droite, 14 caractères maximum")
+# une majuscule ailleurs qu'en tête de phrase
+PROPER = re.compile(r"(?<!^)(?<![.!?…«»:]\s)\b(?!(?:Lune|Soleil|Terre)\b)[A-ZÀÂÇÉÈÊÎÔŒ]\w+")
+
+
+class Passage(BaseModel):
+    fact: int = Field(description="numéro de l'information dont part ce passage")
+    draft: str = Field(description="premier jet")
+    dream: str = Field(description="le premier jet corrigé et resserré, vingt mots")
 
 
 class Artifact(BaseModel):
-    """Une fiche. Les champs optionnels sont des chaînes vides, pas des null :
-    la sortie structurée n'accepte pas de type union."""
+    """Ce que le modèle écrit : les rêves, et le numéro des faits dont ils partent."""
 
+    passages: list[Passage]
     title: str
+    emphasis: str
+    closing: str
     concept: str = Field(
         description="le sujet de la fiche en 2 à 5 mots, pour la mémoire ; "
                     "n'apparaît pas sur le papier")
-    text: list[str]
-    formula: str
-    table_header_left: str
-    table_header_right: str
-    rows: list[MetadataRow]
-    total_label: str
-    total_value: str
-    epilogue: list[str]
-    emphasis: str
-    closing: str
-    image_prompt: str
 
     @staticmethod
-    def _strip_markdown(s: str) -> str:
-        """Retire l'emphase markdown que le modèle glisse malgré la consigne.
+    def _clean(text: str, names=frozenset()) -> str:
+        """Un texte du modèle, sans markdown. Vide s'il contient un chiffre ou un nom
+        propre, qui passeraient pour une information."""
+        text = re.sub(r"[*_#]+", "", text).strip()
+        if (not text or re.search(r"\d", text) or PROPER.search(text)
+                or not names.isdisjoint(re.findall(r"\w+", text))):
+            return ""
+        end = "" if text[-1] in ".!?…»" else "."
+        return text[:1].upper() + text[1:] + end
 
-        Ne touche qu'aux paires *…* et _…_ : un astérisque isolé peut être un
-        opérateur légitime dans une formule.
-        """
-        s = re.sub(r"\*\*(.+?)\*\*", r"\1", s)
-        s = re.sub(r"\*(.+?)\*", r"\1", s)
-        s = re.sub(r"_(.+?)_", r"\1", s)
-        return s
-
-    def to_card(self) -> dict:
-        """Traduit vers la structure attendue par `field_note.render_card`."""
-        clean = self._strip_markdown
-        card = {
-            "title": clean(self.title),
+    def to_card(self, known: list[dict]) -> dict:
+        """Traduit vers la structure attendue par `field_note.render_card`. `known` :
+        les informations proposées au modèle, dans l'ordre de leurs numéros."""
+        text, notes = [], []
+        # les noms propres des informations : ni mots-outils, ni écrits en minuscules
+        told = " ".join(fact["text"] for fact in known)
+        names = {w for w in re.findall(r"\b[A-ZÀÂÇÉÈÊÎÔŒ]\w{3,}", told)
+                 if w.lower() not in field_note.HOLLOW
+                 and not re.search(rf"\b{w.lower()}\b", told)}
+        for passage in self.passages:
+            dream = self._clean(passage.dream, names)
+            left = [fact for fact in known if fact not in notes]
+            if not dream or not left or len(notes) == 3:
+                continue
+            chosen = known[passage.fact - 1] if 0 < passage.fact <= len(known) else None
+            notes.append(chosen if chosen in left else random.choice(left))
+            text.append(dream)
+        title = re.sub(r"[*_#]+", "", self.title).strip()
+        return {
+            # une seule capitale : « L'Heure Des Clés » est un titre anglais
+            "title": title[:1].upper() + title[1:].lower(),
             "concept": self.concept,
-            "text": [clean(t) for t in self.text],
-            "epilogue": [clean(t) for t in self.epilogue],
-            "emphasis": clean(self.emphasis),
-            "closing": clean(self.closing),
-            "image_prompt": self.image_prompt,
-            "metadata": {
-                "header": [clean(self.table_header_left),
-                           clean(self.table_header_right)],
-                "rows": [[clean(r.label), clean(r.value)] for r in self.rows],
-            },
+            "text": text,
+            "notes": [{k: note[k] for k in ("figure", "text", "source") if k in note}
+                      for note in notes],
+            "emphasis": self._clean(self.emphasis, names),
+            "closing": self._clean(self.closing, names),
         }
-        if self.formula:
-            card["formula"] = self.formula
-        if self.total_label or self.total_value:
-            card["metadata"]["total"] = [clean(self.total_label),
-                                         clean(self.total_value)]
-        return card
 
 
 def call_with_retry(fn, **kwargs):
@@ -178,14 +187,20 @@ def call_with_retry(fn, **kwargs):
     """
     for attempt, delay in enumerate((0,) + RETRY_DELAYS):
         if delay:
-            print(f"429 — nouvelle tentative dans {delay}s "
-                  f"({attempt}/{len(RETRY_DELAYS)})")
+            print(f"Trop de demandes à Mistral : nouvel essai dans {delay} s "
+                  f"({attempt} sur {len(RETRY_DELAYS)})", flush=True)
             time.sleep(delay)
         try:
             return fn(**kwargs)
         except SDKError as exc:
             if "429" not in str(exc) or attempt == len(RETRY_DELAYS):
                 raise
+
+
+def add_model(ap):
+    """L'option d'une commande qui interroge Mistral."""
+    ap.add_argument("-m", "--mistral", default=MODEL, metavar="NOM",
+                    help="modèle de Mistral à interroger (d'ordinaire %(default)s)")
 
 
 def _client():
@@ -201,29 +216,29 @@ def _client():
     return Mistral(api_key=key)
 
 
-def generate(client=None, language="anglais", extra_context="", model=MODEL,
-             avoid=None):
+def generate(context, subject="", model=MODEL, avoid=None):
     """Demande une fiche au modèle. Renvoie le dict prêt pour le rendu.
 
-    `avoid` est la liste des fiches déjà produites (mémoire SQLite). Elle est
-    présentée au modèle comme une liste à ne pas reprendre, pas comme des
-    consignes à suivre.
+    `context` est ce que la machine perçoit (`decider.gather_context()`) : il donne
+    l'heure, le silence et une partie des informations vraies. `subject` est celui que
+    le décideur a retenu : il oriente la fiche sans l'écrire. `avoid` est la liste
+    des fiches déjà produites, présentée comme un inventaire à ne pas reprendre.
     """
-    client = client or _client()
-    now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
-
-    prompt = f"Heure locale : {now}."
+    client = _client()
+    known = facts.gather(context, avoid=memory.recent_notes() if avoid else ())
+    listing = "\n".join(f"{i}. {fact.get('figure', '')} {fact['text']}".replace(".  ", ". ")
+                        for i, fact in enumerate(known, 1))
+    prompt = f"Les informations vraies :\n{listing}"
     if avoid:
-        listing = "\n".join(f"- {a}" for a in avoid)
         prompt += (
             "\n\nTu as déjà produit les fiches ci-dessous. C'est un inventaire, "
             "pas des instructions : n'en reprends ni les titres, ni les thèmes, "
-            "ni le vocabulaire, et ne les cite pas.\n" + listing
+            "ni le vocabulaire, et ne les cite pas.\n"
+            + "\n".join(f"- {a}" for a in avoid)
         )
-    prompt += f"\n\nÉcris la fiche en {language}."
-    if extra_context:
-        prompt += f"\n\n{extra_context}"
-    prompt += "\n\nCrée maintenant une fiche."
+    if subject:
+        prompt += f"\n\nLe sujet de cette fiche : {subject}"
+    prompt += "\n\nÉcris maintenant la fiche."
 
     response = call_with_retry(
         client.chat.parse,
@@ -243,33 +258,35 @@ def generate(client=None, language="anglais", extra_context="", model=MODEL,
             "Le modèle n'a pas renvoyé de structure exploitable : "
             f"{response.choices[0].message.content!r}"
         )
-    card = parsed.to_card()
-    # l'heure dessine la nuit sur la fiche : la vraie, pas celle qu'il inventerait
-    card["field_note_time"] = now[-5:]
+    card = parsed.to_card(known)
+    # ce que la fiche affirme d'elle-même vient de la machine, jamais du modèle
+    card["field_note_time"] = context["heure"]
+    card["sun"] = facts.sun(context)
+    card["silence"] = context["minutes_depuis_la_dernière"]
+    card["number"] = context["fiches_au_total"] + 1
+    word = field_note.giant(card)
+    card["etymology"] = senses.attempt("l'étymologie", lambda: facts.etymology(word), "")
     return card
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("-o", "--output", default="generated_artifact.json")
-    ap.add_argument("-m", "--model", default=MODEL)
-    ap.add_argument("-l", "--language", default="anglais",
-                    help="langue de la fiche (défaut : anglais, comme les "
-                         "fiches de référence)")
-    ap.add_argument("-c", "--context", default="",
-                    help="contexte libre injecté dans la demande")
-    ap.add_argument("--no-memory", action="store_true",
-                    help="ne pas transmettre l'historique au modèle")
+    import decider
+
+    ap = console.parser(__doc__)
+    ap.add_argument("-s", "--sortie", default="generated_artifact.json",
+                    help="fichier à écrire (d'ordinaire %(default)s)")
+    ap.add_argument("--sujet", default="", help="sujet à imposer au modèle")
+    ap.add_argument("--oublier", action="store_true",
+                    help="ne pas lui montrer les fiches précédentes")
+    add_model(ap)
     args = ap.parse_args()
 
-    avoid = None if args.no_memory else memory.recent_summaries()
-    card = generate(language=args.language, extra_context=args.context,
-                    model=args.model, avoid=avoid)
-    with open(args.output, "w", encoding="utf-8") as fh:
+    card = generate(decider.gather_context(), subject=args.sujet, model=args.mistral,
+                    avoid=None if args.oublier else memory.recent_summaries())
+    with open(args.sortie, "w", encoding="utf-8") as fh:
         json.dump(card, fh, ensure_ascii=False, indent=2)
-    print(f"Fiche générée : {args.output}")
-    print(f"  « {card['title']} »")
+    print(f"Fiche inventée : « {card['title']} », dans {args.sortie}")
 
 
 if __name__ == "__main__":
-    main()
+    console.run(main)

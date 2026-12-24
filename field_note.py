@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Composition d'une fiche : un mot monumental, en ruine, habité par ses notes.
+Composition d'une fiche : un mot monumental, en ruine, habité par deux voix.
 
 La fiche n'est pas une page. C'est une bande qui sort lentement, qu'on tient en
 main et qu'on peut tourner. Un seul mot y est couché sur toute la longueur :
@@ -8,13 +8,17 @@ debout, on voit des barres noires où sont logés les textes ; un quart de tour,
 les barres sont des lettres. Ce mot est celui qui manque à la phrase-bascule, où
 ↺ tient sa place.
 
-Quatre couches, une seule loi : en 1 bit, superposer c'est inverser.
+Deux lois. En 1 bit, superposer c'est inverser. Et ce qui penche est vrai, le
+reste est rêvé : le romain est la voix du modèle, l'italique celle des faits, qui
+penchent en plus d'autant que les minutes. Rien d'inventé ne s'imprime en italique.
 
     le mot      la chute de `emphasis`
     la nuit     `field_note_time` : elle tombe du haut l'après-midi, s'en va par
-                le bas le matin, et les minutes inclinent sa limite
+                le bas le matin, et l'heure est écrite sur sa limite
+    la marge    `etymology` : d'où vient le mot, au pied de ses lettres
     la plante   `silence` : plus la machine s'est tue, plus elle a poussé
-    les textes  la prose dans les pleins des lettres, les relevés dans les vides
+    les rêves   la prose, dans les pleins des lettres
+    les faits   `notes`, dans les vides ; chacune est appelée par un paragraphe
 
 Rend une image 512 px de large (72 mm imprimés sur du papier 80 mm, à 180 dpi),
 1 bit, prête pour `printer.print_image()`.
@@ -22,24 +26,20 @@ Rend une image 512 px de large (72 mm imprimés sur du papier 80 mm, à 180 dpi)
 Structure attendue (toutes les clés sont optionnelles sauf `title`) :
 
     {
-      "title": "Signal Garden",
-      "field_note_time": "08:47",          # sinon: heure courante
+      "title": "Inventaire d'une pluie absente",
+      "field_note_time": "04:12",          # sinon : heure courante
       "text": ["paragraphe 1", "..."],     # ou une seule chaîne
-      "formula": "psi(t) = sin(t^2)",
-      "metadata": {                        # relevés
-        "header": ["channel", "carrier"],
-        "rows": [["moth", "7 Hz"], ["root", "infinity"]],
-        "total": ["TOTAL", "LEGIBLE"]      # optionnel
-      },
-      "epilogue": ["suite de la prose"],
+      "notes": [                           # la 1re pour le 1er paragraphe, etc.
+        {"figure": "868", "text": "un fait", "source": "d'où il vient"}
+      ],
       "emphasis": "une phrase, dont le dernier mot sera crié",
-      "closing": "Plant this signal somewhere dark.",  # suit "DO NOT REPLY."
+      "closing": "une consigne",           # suit « NE PAS RÉPONDRE. »
+      "sun": "le soleil se lève dans 4 h 04.",   # l'heure, sur sa limite
+      "etymology": "Silence : du latin silentium.",
       "silence": 1440,                     # minutes depuis la fiche précédente
-      "image_prompt": "...",               # inutilisé ici, sert de graine
-      "image_path": "illu.png"             # si présent: remplace la plante
+      "number": 5,                         # numéro de la fiche
+      "image_path": "illu.png"             # si présent : remplace la plante
     }
-
-`metadata` accepte aussi un dict plat ({"moth": "7 Hz", ...}).
 """
 import hashlib
 import json
@@ -49,9 +49,10 @@ import random
 import re
 from datetime import datetime
 from functools import lru_cache
+from itertools import groupby
 from unicodedata import normalize
 
-from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageOps
 from fontTools.ttLib import TTFont
 
 import illustration
@@ -61,7 +62,7 @@ PRINT_WIDTH = 512            # points imprimables de la TM-T88III
 # Longueur de bande : la plus courte où tous les textes tiennent, en allongeant
 # de STEP à chaque essai. À partir de MAX_LENGTH, on creuse aussi des niches dans
 # les lettres pour ceux qui n'y trouvent pas leur place.
-MIN_LENGTH, MAX_LENGTH, STEP = 1500, 2500, 1.04
+MIN_LENGTH, MAX_LENGTH, STEP = 1500, 2500, 1.08
 # La lame tombe avant la fin du mot : la fiche ne finit pas, on l'interrompt.
 CUT = 24
 
@@ -76,15 +77,20 @@ CELL = 4                     # maille de la recherche d'un fond uni
 THRESHOLD = 205
 
 WEEK = 7 * 24 * 60
+LEAN = 3, 7                  # pente du vrai, en degrés : jamais nulle, jamais folle
 
-# mots-outils, trop creux pour être criés ; le modèle finit volontiers par eux
+# mots-outils, trop creux pour être criés
 HOLLOW = frozenset("""
-    about also been both could does each from have here into just more most much
-    must onto should some such than that their them then there these they this
-    those upon very were what when where which while will with would your
-    aussi avec cela celle celui cette ceux chez comme dans dont elle elles entre
-    être était leur leurs mais même nous plus pour quand sans sont sous tous tout
-    très vers vous
+    ainsi alors après assez aucun aucune aussi autant autour autre autres avant avec
+    avoir beaucoup bien cela celle celles celui cependant cette ceux chaque chez chose
+    choses combien comme comment contre dans dehors déjà depuis derrière dessous dessus
+    devant deux donc dont elle elles encore enfin ensuite entre être était étaient faire
+    fait faut hier ici jamais jusque leur leurs loin lorsque maintenant mais mieux moins
+    même mêmes nous parce parfois partout pendant peut peuvent plus plusieurs
+    plutôt pour pourquoi pourtant près presque puis quand quel quelle quelque quelques
+    quoi rien sans sauf selon sera serait seul seule seulement sinon soit sont sous
+    souvent suis sur tandis tant tard tellement toujours tous tout toute toutes très
+    trois trop vers voici voilà vous vraiment
 """.split())
 
 FONT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
@@ -106,14 +112,13 @@ def _coverage(path):
 
 @lru_cache(maxsize=None)
 def _font(name, size):
-    """Une police de `fonts/` ou du système, doublée de DejaVu.
+    """Une police de `fonts/`, doublée de DejaVu, que le système fournit.
 
-    Il manque à Noto Serif ∅, ↺, les flèches et les symboles maths, que le modèle
-    place volontiers partout. `pick()` choisit mot par mot.
+    Il manque à Noto Serif ↺, les flèches et les symboles que le modèle pourrait
+    glisser dans un titre.
     """
-    folder = DEJAVU_DIR if name.startswith("DejaVu") else FONT_DIR
-    path = os.path.join(folder, name + ".ttf")
-    slant = "Oblique" if name.endswith(("Italic", "Oblique")) else ""
+    path = os.path.join(FONT_DIR, name + ".ttf")
+    slant = "Oblique" if name.endswith("Italic") else ""
     font = ImageFont.truetype(path, size)
     font.coverage = _coverage(path)
     font.fallback = ImageFont.truetype(
@@ -121,48 +126,60 @@ def _font(name, size):
     return font
 
 
-def pick(font, text):
-    """Renvoie `font`, ou son équivalent DejaVu si un glyphe manque."""
-    return font if all(ord(c) in font.coverage for c in text) else font.fallback
+def _pieces(font, word):
+    """Un mot en morceaux, chacun avec la police qui sait le dessiner."""
+    for known, chars in groupby(word, lambda c: ord(c) in font.coverage):
+        yield "".join(chars), font if known else font.fallback
 
 
-def _title():
-    return _font("NotoSerif-CondensedSemiBoldItalic", 42)
+@lru_cache(maxsize=4096)
+def _width(font, word):
+    return sum(face.getlength(piece) for piece, face in _pieces(font, word))
 
 
-def _loud():
-    return _font("NotoSerif-CondensedBoldItalic", 34)
+def _dream(size):
+    """La voix du modèle : droite."""
+    return _font("NotoSerifDisplay-ExtraCondensedBlack" if size > 30 else
+                 "NotoSerif-CondensedSemiBold", size)
 
 
-def _body():
-    return _font("NotoSerif-CondensedSemiBold", 24)
-
-
-def _italic():
-    return _font("NotoSerif-CondensedSemiBoldItalic", 24)
-
-
-def _display():
-    return _font("NotoSerifDisplay-ExtraCondensedBlack", 720)
+def _true(size):
+    """La voix des faits : elle penche."""
+    return _font("NotoSerifDisplay-ExtraCondensedBlackItalic" if size > 30 else
+                 "NotoSerif-CondensedSemiBoldItalic", size)
 
 
 # --------------------------------------------------------------------------
 # mise en page du texte
 # --------------------------------------------------------------------------
 
+def french(text):
+    """Les espaces insécables et les apostrophes d'une composition soignée."""
+    text = re.sub(r"\s+", " ", str(text)).strip().replace("'", "’").replace("...", "…")
+    text = re.sub(r'"([^"]*)"', r"« \1 »", text)
+    text = re.sub(r" ?([:;!?»])(?=[\s.,)…»]|$)", "\xa0\\1", text)
+    text = re.sub(r"« ?", "«\xa0", text)
+    # un nombre ne quitte pas ce qu'il compte : 22 h 20, 3 000, 70 °C, 24 décembre
+    return re.sub(r"(?:(?<=\d)|(?<=1er)) (?=\d|[°%]|\w{1,3}\b|janv|févr|mars|avril|juin"
+                  r"|juil|août|sept|octo|nove|déce)|(?<=\bh) (?=\d)", "\xa0", text)
+
+
+def _words(text):
+    return re.findall(r"[^ \n]+", text)       # pas split(), qui coupe à l'insécable
+
+
 def wrap_runs(runs, max_w):
     """Découpe une suite de (texte, police) en lignes de (mot, police)."""
     lines, line, line_w = [], [], 0.0
-    for text, base in runs:
-        for word in text.split():
-            font = pick(base, word)
+    for text, font in runs:
+        for word in _words(text):
             while word:
                 # un mot plus large que la bande est coupé, pas perdu
                 part = word
-                while font.getlength(part) > max_w:
+                while _width(font, part) > max_w:
                     part = part[:-1]
                 word = word[len(part):]
-                ww, sw = font.getlength(part), font.getlength(" ")
+                ww, sw = _width(font, part), font.getlength(" ")
                 if line and line_w + sw + ww > max_w:
                     lines.append(line)
                     line, line_w = [], 0.0
@@ -172,24 +189,42 @@ def wrap_runs(runs, max_w):
 
 
 def _block(lines, leading):
-    """Dessine des lignes dans un masque (255 = trait) détouré au plus juste."""
-    img = Image.new("L", (PRINT_WIDTH + 100, leading * len(lines) + 100), 0)
+    """Dessine des lignes dans un masque (255 = trait) détouré au plus juste.
+
+    `zone` est son emprise, air compris : un rectangle, que `_slant()` penchera.
+    """
+    width = max(sum(_width(font, " " + word) for word, font in line) for line in lines)
+    img = Image.new("L", (int(width) + 100, leading * len(lines) + 160), 0)
     draw = ImageDraw.Draw(img)
     for i, line in enumerate(lines):
         x = 40
         for word, font in line:
-            draw.text((x, 60 + i * leading), word, font=font, fill=255, anchor="ls")
-            x += font.getlength(word + " ")
-    return img.crop(img.getbbox() or (0, 0, 1, 1))
+            x += font.getlength(" ")
+            y = 120 + i * leading
+            if not word.strip("*"):
+                # l'étoile vole au-dessus de la ligne : seule, elle y redescend
+                y += font.size * 0.3
+            elif font.size > 2 * leading:
+                # la virgule d'un grand chiffre mordrait la ligne suivante
+                y -= max(0, font.getbbox(word, anchor="ls")[3] - 4)
+            for piece, face in _pieces(font, word):
+                draw.text((x, y), piece, font=face, fill=255, anchor="ls")
+                x += face.getlength(piece)
+    return _zoned(img.crop(img.getbbox() or (0, 0, 1, 1)))
 
 
-def _prose(runs, leading):
+def _zoned(mask):
+    mask.zone = Image.new("L", (mask.width + 2 * PAD, mask.height + 2 * PAD), 255)
+    return mask
+
+
+def _prose(runs, leading, narrow=170):
     """Les coupes possibles d'un texte : pour chaque nombre de lignes, la plus
     étroite, sans jamais descendre sous le mot le plus long."""
     cuts = {}
-    widest = max([pick(font, word).getlength(word)
-                  for text, font in runs for word in text.split()] or [0])
-    for max_w in range(464, 170, -20):
+    widest = max([_width(font, word) for text, font in runs for word in _words(text)]
+                 or [0])
+    for max_w in range(464, narrow, -20):
         if cuts and max_w < widest:
             break
         lines = wrap_runs(runs, max_w)
@@ -197,23 +232,42 @@ def _prose(runs, leading):
     return [_block(lines, leading) for lines in cuts.values() if lines]
 
 
-def _reading(label, value):
-    """Un relevé : l'étiquette, puis la mesure plus grosse, à côté ou dessous."""
-    a = wrap_runs([(str(label), _italic())], 460)
-    b = wrap_runs([(str(value), _loud())], 460)
-    if not a or not b:
-        return [_block(a or b, 36)] if a or b else []
-    side = wrap_runs([(str(label), _italic()), (str(value), _loud())], 460)
-    return [_block(side, 36), _block(a + b, 36)]
+def _slant(mask, tilt):
+    """Penche un texte et son emprise, comme la limite de la nuit."""
+    lean, zone = (img.rotate(-tilt, Image.Resampling.BICUBIC, expand=True)
+                  for img in (ImageOps.expand(mask, PAD), mask.zone))
+    lean = lean.crop((PAD, PAD, lean.width - PAD, lean.height - PAD))
+    lean.zone = zone.point(lambda p: 255 if p > 127 else 0)
+    return lean
 
 
-def _formula(text):
-    """La formule rétrécit avant de se couper."""
-    for size in range(32, 16, -2):
-        lines = wrap_runs([(text, _font("DejaVuSans-Oblique", size))], 440)
-        if len(lines) < 2:
-            break
-    return [_block(lines, size + 8)] if lines else []
+def _legend(tilt):
+    """La règle du jeu, qui se démontre elle-même : une ligne qui penche, puis se
+    redresse. En une ligne ou en deux."""
+    true = _slant(_block(wrap_runs([("Ce qui penche est vrai,", _true(24))], 464), 28), tilt)
+    dream = _block(wrap_runs([("le reste est rêvé.", _dream(24))], 464), 28)
+    low = tilt > 0
+    line = Image.new("L", (true.width + 8 + dream.width, max(true.height, dream.height)))
+    line.paste(true)
+    line.paste(dream, (true.width + 8, line.height - dream.height - 5 if low else 0))
+    pair = Image.new("L", (max(true.width, dream.width), true.height + 6 + dream.height))
+    pair.paste(true)
+    pair.paste(dream, (pair.width - dream.width if low else 0, true.height + 6))
+    return [_zoned(line), _zoned(pair)]
+
+
+def _fact(note, mark, tilt):
+    """Les coupes d'une information : son appel et son chiffre en lettrine, puis le
+    texte et la source."""
+    figure = french(note.get("figure") or "")
+    head = mark + figure.replace("-", "\xa0−", 1) if figure[:1] == "-" else mark + figure
+    size = 92 if figure else 56
+    while size > 40 and _width(_true(size), head) > 440:     # « ***22 km/h » reste entier
+        size -= 6
+    cuts = _prose([(head, _true(size)),
+                   (french(note["text"]), _true(24)),
+                   (french(note.get("source") or ""), _true(20))], 28)
+    return [_slant(mask, tilt) for mask in cuts]
 
 
 # --------------------------------------------------------------------------
@@ -228,25 +282,20 @@ def _as_paragraphs(value):
     return [str(p) for p in value if str(p).strip()]
 
 
-def _as_readings(value):
-    """Les paires (étiquette, mesure), en-tête et total compris."""
-    if not value:
-        return []
-    if "rows" not in value and "header" not in value:
-        return list(value.items())
-    pairs = [value.get("header"), *value.get("rows", []), value.get("total")]
-    return [pair for pair in pairs if pair]
+def span(minutes):
+    """Une durée comme on la dit : « 40 min », « 5 h 23 », « 3 jours »."""
+    if minutes < 60:
+        return f"{minutes} min"
+    if minutes < 48 * 60:
+        return f"{minutes // 60} h" + (f" {minutes % 60:02}" if minutes % 60 else "")
+    return f"{minutes // 1440} jours"
 
 
 def _clock(value):
-    """(heures, minutes) à partir du texte de la fiche.
-
-    Le modèle invente parfois des heures qui n'existent pas (« 00:64 ») : elles
-    s'impriment telles quelles et débordent sur l'heure suivante. Sans chiffres,
-    il est minuit.
-    """
+    """(heures, minutes) à partir du texte de la fiche ; minuit s'il est illisible."""
     found = re.search(r"(\d{1,2})\D+(\d{1,2})", value)
-    return (int(found[1]), int(found[2])) if found else (0, 0)
+    total = int(found[1]) * 60 + int(found[2]) if found else 0
+    return total // 60 % 24, total % 60
 
 
 def _shout(emphasis, title):
@@ -255,11 +304,11 @@ def _shout(emphasis, title):
     La chute d'une phrase est à sa fin : on prend le dernier mot qui ait du
     corps. ↺ est le sens dans lequel tourner le papier pour le retrouver.
     """
-    drawable = _display().coverage
+    drawable = _dream(720).coverage
 
     def last_word(text):
-        # « hasn't » ou « clock's » ne donnent pas un mot entier
-        words = [w for w in re.finditer(r"(?<!['’])\b[^\W\d_]{4,12}\b(?!['’]\w)", text)
+        # « aujourd'hui » ne donne pas un mot entier, « l'absence » si
+        words = [w for w in re.finditer(r"\b[^\W\d_]{4,12}\b(?!['’]\w)", text)
                  if w[0].lower() not in HOLLOW
                  and all(ord(c) in drawable for c in w[0].upper())]
         return words[-1] if words else None
@@ -268,7 +317,12 @@ def _shout(emphasis, title):
     if word:
         return word[0].upper(), emphasis[:word.start()] + "↺" + emphasis[word.end():]
     word = last_word(title)
-    return (word[0].upper() if word else "REPLY"), emphasis
+    return (word[0].upper() if word else "SILENCE"), emphasis
+
+
+def giant(data):
+    """Le mot qui occupera toute la fiche."""
+    return _shout(data.get("emphasis") or "", data.get("title") or "")[0]
 
 
 # --------------------------------------------------------------------------
@@ -293,7 +347,7 @@ def _smear(img, op, dx, dy=0):
 
 def _ruin(word, rhythm, length):
     """Le mot couché de haut en bas sur `length` points, en masque (255 = mur)."""
-    font = _display()
+    font = _dream(720)
     cap = -font.getbbox("H", anchor="ls")[1]
     boxes = [font.getbbox(c, anchor="ls") for c in word]
     # l'arrondi d'un O dépasse à peine la capitale, il est rogné ; l'accent d'un É
@@ -325,23 +379,69 @@ def _ruin(word, rhythm, length):
         lambda p: 255 if p > 127 else 0)
 
 
-def _night(size, clock):
-    """Masque de la nuit (255).
+def _night(size, clock, tilt):
+    """Masque de la nuit (255), et la hauteur de sa limite aux deux bords.
 
     De midi à minuit elle descend du haut de la bande ; de minuit à midi elle se
     retire vers le bas. Les fiches d'une journée mises bout à bout dessinent donc
     une nuit qui passe.
     """
     width, height = size
-    hours, minutes = clock
-    day = (hours * 60 + minutes) % 1440 / 1440
-    edge = height * (2 * day % 1) - 1        # le bord d'un polygone est dessiné
-    tilt = 0.15 * width * math.sin(2 * math.pi * minutes / 60)
+    day = (clock[0] * 60 + clock[1]) / 1440
+    middle = height * (2 * day % 1) - 1      # le bord d'un polygone est dessiné
+    drop = width / 2 * math.tan(math.radians(tilt))
     far = -height if day >= 0.5 else 2 * height
     img = Image.new("L", size, 0)
-    ImageDraw.Draw(img).polygon([(0, far), (width, far), (width, edge + tilt),
-                                 (0, edge - tilt)], fill=255)
-    return img
+    ImageDraw.Draw(img).polygon([(0, far), (width, far), (width, middle + drop),
+                                 (0, middle - drop)], fill=255)
+    return img, (middle, drop)
+
+
+def _slits(ground, limit, dusk, hour, origin, tilt):
+    """Les deux entailles où passe le vrai : l'heure, sur la limite de la nuit, et
+    l'origine du mot, au pied de ses lettres.
+
+    Creuse leur fond dans `ground`. Renvoie le masque des entailles et leurs
+    textes : [(x, y, masque)].
+    """
+    width, height = ground.size
+    slits = Image.new("L", ground.size, 0)
+    middle, drop = limit
+
+    text = _slant(hour, tilt)
+    half = hour.height // 2 + PAD
+    # à midi et à minuit la limite sort de la bande, l'heure y reste
+    middle = min(max(middle, half + abs(drop)), height - CUT - half - abs(drop))
+    band = [(0, middle - drop - half), (width, middle + drop - half),
+            (width, middle + drop + half), (0, middle - drop + half)]
+    ImageDraw.Draw(slits).polygon(band, fill=255)
+    ground.paste(255 if dusk else 0, mask=slits)
+    x = PAD
+    y = middle + drop * (2 * x + text.width - width) / width - text.height / 2
+    placed = [(x, round(y), text)]
+
+    if origin:
+        # du côté le plus long, dans la couleur des vides : seul le mot est entamé
+        above, below = int(middle - abs(drop) - half), int(middle + abs(drop) + half)
+        start, room, dark = ((0, above, dusk) if above > height - CUT - below else
+                             (below, height - CUT - below, not dusk))
+        text = _block(_fit([(origin, 24), ("Wiktionnaire", 20)],
+                           min(room, 1400) - 4 * PAD), 27).transpose(Image.Transpose.ROTATE_270)
+        box = (0, start + PAD, text.width + 2 * PAD - 4, start + text.height + 3 * PAD)
+        slits.paste(255, box)
+        ground.paste(255 if dark else 0, box)
+        placed.append((PAD - 4, start + 2 * PAD, text))
+    return slits, placed
+
+
+def _fit(told, max_w):
+    """Un fait sur une seule ligne, en serrant un peu si c'est ce qui manque."""
+    for shrink in (0, 2, 4):
+        lines = wrap_runs([(text, _true(size if size > 30 else size - shrink))
+                           for text, size in told], max_w)
+        if len(lines) < 2:
+            break
+    return lines
 
 
 def _growth(silence):
@@ -365,13 +465,13 @@ def _picture(path, size):
 # logement des textes
 # --------------------------------------------------------------------------
 
-def _lodge(ground, walls, voices, rnd, carve):
-    """Loge chaque texte sur un fond uni : [(x, y, masque)] par voix, ou None.
+def _lodge(ground, walls, taken, items, rnd, carve):
+    """Loge chaque texte sur un fond uni : [(x, y, masque)], ou None.
 
-    `voices` : la prose, qui va dans les murs, et les relevés, qui vont dans les
-    vides. Chacune garde son ordre de lecture, et les deux s'entrelacent. Tout est
-    d'abord tassé contre la coupe, pour savoir si ça tient ; puis chaque texte,
-    du premier au dernier, remonte vers la place qui lui revient.
+    `items` : (place voulue sur la bande, de 0 à 1 ; vrai ou rêvé ; ses coupes). Les
+    rêves vont dans les murs et gardent leur ordre de lecture ; les faits vont dans
+    les vides, où ils veulent. Tout est d'abord tassé contre la coupe, pour savoir
+    si ça tient ; puis chaque texte remonte vers la place qui lui revient.
     """
     cols, rows = ground.width // CELL, (ground.height - CUT) // CELL
 
@@ -379,43 +479,44 @@ def _lodge(ground, walls, voices, rnd, carve):
         small = mask.resize((cols, mask.height // CELL), Image.Resampling.BOX)
         return small.crop((0, 0, cols, rows)).point(lambda p: 255 * keep(p))
 
+    shade = cells(ground, lambda p: p / 255)
     plain = [cells(ground, lambda p: p == 255), cells(ground, lambda p: p == 0)]
     homes = [cells(walls, lambda p: p > 127), cells(walls, lambda p: p <= 127)]
-
-    queue = []
-    for voice, items in enumerate(voices):
-        weights = [masks[0].width * masks[0].height + 6000 for masks in items]
-        for rank, masks in enumerate(items):
-            share = (sum(weights[:rank]) + weights[rank] / 2) / sum(weights)
-            queue.append((share * rows, voice, rank, masks))
-    queue.sort(key=lambda item: item[0])
+    clear = cells(taken, lambda p: p == 0)
+    order = sorted(range(len(items)), key=lambda i: items[i][0])
     spots = {}
 
-    def settle(target, voice, rank, masks):
-        spots.pop((voice, rank), None)
-        free = Image.new("L", (cols, rows), 255)
-        first, last, floor = 0, rows, rows
-        for (other, r), (box, _) in spots.items():
+    def settle(i, target, care=1):
+        spots.pop(i, None)
+        _, true, masks = items[i]
+        free, first, last = clear.copy(), 0, rows
+        for other, (box, _) in spots.items():
             free.paste(0, box)
-            # la prose se lit l'une sous l'autre ; deux relevés peuvent voisiner
-            if other == voice and r < rank:
-                first = max(first, box[1] if voice else box[3])
-            elif other == voice:
-                last = min(last, box[1])
-                floor = floor if voice else min(floor, box[1])
+            if not true and not items[other][1]:     # la prose se lit de haut en bas
+                if other < i:
+                    first = max(first, box[3])
+                else:
+                    last = min(last, box[1])
 
         best = None
         for mask in masks:
             w, h = (-(-(side + 2 * PAD) // CELL) for side in mask.size)
-            spread = range(first, min(last, floor - h) + 1)
+            spread = range(first, last - h + 1)
             if w > cols or not spread:
                 continue
             fits = ImageChops.lighter(*(
                 _smear(ImageChops.darker(p, free), ImageChops.darker, -w, -h)
                 for p in plain))
-            layers = [(ImageChops.darker(fits, homes[voice]), 0), (fits, 25)]
+            layers = [(ImageChops.darker(fits, homes[true]), 0), (fits, 25)]
             if carve:
-                layers.append((_smear(free, ImageChops.darker, -w, -h), 200))
+                # une niche entame les lettres : là où le fond est presque uni
+                room = _smear(free, ImageChops.darker, -w, -h)
+                mean = shade.filter(ImageFilter.BoxBlur(((w - 1) / 2, (h - 1) / 2))).crop(
+                    (w // 2, h // 2, w // 2 + cols, h // 2 + rows))
+                layers += [(ImageChops.darker(room, mean.point(
+                    lambda p, d=d: 255 * (min(p, 255 - p) <= 255 * d))),
+                    care * (100 + 1500 * d))
+                    for d in (0.03, 0.06, 0.1, 0.15, 0.22, 0.3, 0.5)]
             for layer, cost in layers:
                 open_rows = layer.getprojection()[1]
                 price, y = min(((cost + 20 * (h > w) + abs(y + h / 2 - target), y)
@@ -426,19 +527,18 @@ def _lodge(ground, walls, voices, rnd, carve):
                     x = rnd.choice((left, right - 1))
                     best = price, (x, y, x + w, y + h), mask
         if best:
-            spots[voice, rank] = best[1:]
+            spots[i] = best[1:]
         return best
 
-    for _, *item in reversed(queue):
-        if not settle(rows, *item):
+    for i in reversed(order):
+        if not settle(i, rows, 0.1):         # serré, quitte à creuser
             return None
-    for item in sorted(queue, key=lambda item: item[1]) * 2:     # la prose d'abord
-        settle(*item)
+    for i in sorted(order, key=lambda i: items[i][1]) * 2:       # la prose d'abord
+        settle(i, items[i][0] * rows)
 
-    return [[((box[0] + box[2]) * CELL // 2 - mask.width // 2,
-              (box[1] + box[3]) * CELL // 2 - mask.height // 2, mask)
-             for box, mask in (spots[voice, rank] for rank in range(len(items)))]
-            for voice, items in enumerate(voices)]
+    return [((box[0] + box[2]) * CELL // 2 - mask.width // 2,
+             (box[1] + box[3]) * CELL // 2 - mask.height // 2, mask)
+            for box, mask in (spots[i] for i in range(len(items)))]
 
 
 # --------------------------------------------------------------------------
@@ -448,33 +548,53 @@ def _lodge(ground, walls, voices, rnd, carve):
 def _seed(data):
     # hash() sur une str est salé par process : il faut un hash stable pour
     # qu'une même fiche redonne toujours la même composition.
-    key = f"{data.get('title', '')}|{data.get('image_prompt', '')}"
-    return int(hashlib.sha256(key.encode("utf-8")).hexdigest()[:8], 16)
+    title = data.get("title") or ""
+    return int(hashlib.sha256(title.encode("utf-8")).hexdigest()[:8], 16)
 
 
 def compose(data, threshold=THRESHOLD):
-    """Compose la fiche. Renvoie l'image 1 bit et, pour la prose puis pour les
-    relevés, la place de chaque texte : [(x, y, masque)]."""
-    title = data.get("title", "Untitled")
-    time_str = data.get("field_note_time") or datetime.now().strftime("%H:%M")
+    """Compose la fiche. Renvoie l'image 1 bit et la place de chaque texte,
+    [(x, y, masque)] : les rêves, les faits, puis les entailles."""
+    title = data.get("title") or "Sans titre"
     body = _as_paragraphs(data.get("text"))
+    notes = data.get("notes") or []
     word, emphasis = _shout(data.get("emphasis") or "", title)
+    clock = _clock(data.get("field_note_time") or datetime.now().strftime("%H:%M"))
+    tilt = LEAN[1] * math.sin(2 * math.pi * clock[1] / 60)
+    tilt = math.copysign(max(LEAN[0], abs(tilt)), tilt)
 
-    prose = [_prose([(title, _title())], 46)]
-    prose += [_prose([(p, _body())], 29)
-              for p in body + _as_paragraphs(data.get("epilogue"))]
-    prose.append(_prose([(emphasis, _loud())], 40))
-    prose.append(_prose([("DO NOT REPLY.", _body()),
-                         (data.get("closing") or "", _italic())], 29))
+    # un paragraphe appelle son fait, l'appel avant le point : « reçue*. »
+    marks = ["*" * (i + 1) if i < len(body) else "" for i in range(len(notes))]
+    called = [re.sub(r"([\s.!?…]*)$", lambda end: mark + end[1], french(p), count=1)
+              for p, mark in zip(body, marks + [""] * len(body))]
+    dreams = [_prose([(french(title), _dream(58))], 56, 300)]
+    dreams += [_prose([(p, _dream(24))], 29) for p in called]
+    # ↺ ne se retrouve jamais seul sur sa ligne
+    dreams.append(_prose([(french(emphasis).replace(" ↺", "\xa0↺"), _dream(46))], 46, 300))
+    # le modèle commence parfois par la consigne qu'on écrit pour lui
+    closing = re.sub(r"(?i)^ne pas répondre\b\W*", "", french(data.get("closing") or ""))
+    dreams.append(_prose([("NE PAS RÉPONDRE. " + closing[:1].upper() + closing[1:],
+                           _dream(24))], 29))
+    dreams = [masks for masks in dreams if masks]
+    weights = [masks[0].width * masks[0].height + 6000 for masks in dreams]
+    shares = [(sum(weights[:i]) + w / 2) / sum(weights) for i, w in enumerate(weights)]
+    items = [(share, 0, masks) for share, masks in zip(shares, dreams)]
 
-    # l'heure se lit dans le sens du mot, une fois le papier tourné
-    note = _block(wrap_runs([(f"{data.get('note_label', 'FIELD NOTE')} {time_str}",
-                              _body())], 464), 29)
-    readings = [[note.transpose(Image.Transpose.ROTATE_270)],
-                _formula(data.get("formula") or "")]
-    readings += [_reading(label, " ".join(map(str, value)))
-                 for label, *value in _as_readings(data.get("metadata"))]
-    voices = [[item for item in voice if item] for voice in (prose, readings)]
+    growth, silence = _growth(data.get("silence")), data.get("silence")
+    items.append((0, 1, _legend(tilt)))
+    # chaque fait près du paragraphe qui l'appelle ; la légende de la plante à sa cime
+    items += [(shares[min(i + 1, len(shares) - 1)] + 0.05, 1, _fact(note, mark, tilt))
+              for i, (note, mark) in enumerate(zip(notes, marks))]
+    if silence is not None and silence > 0:
+        legend = (f"La plante a poussé pendant {span(silence)} de silence. Au bout d'une "
+                  "semaine, elle fleurit." if growth < 1 else
+                  f"{span(silence)} de silence : la plante a fleuri.")
+        items.append((1 - growth, 1, [_slant(mask, tilt) for mask in _prose(
+            [(french(legend), _true(24))], 28)]))
+
+    hour = _block(_fit([(french(f"{clock[0]} h {clock[1]:02}"), 56),
+                        (french(data.get("sun") or "la nuit en est là."), 24)], 488), 46)
+    origin = french(data.get("etymology") or "")
 
     # les lettres sont inégales : leurs largeurs scandent la première phrase
     beat = [len(w) for w in re.findall(r"\w+", " ".join(body) or title)] or [3]
@@ -483,37 +603,44 @@ def compose(data, threshold=THRESHOLD):
     length, placed = MIN_LENGTH, None
     while not placed:
         if length > 10 * MAX_LENGTH:
-            raise ValueError("textes trop longs pour une fiche")
+            raise RuntimeError("textes trop longs pour une fiche")
         walls = _ruin(word, rhythm, length)
-        ground = ImageChops.difference(walls, _night(walls.size, _clock(time_str)))
-        placed = _lodge(ground, walls, voices, random.Random(_seed(data)),
-                        length >= MAX_LENGTH)
+        height = walls.height - CUT
+        night, limit = _night(walls.size, clock, tilt)
+        ground = ImageChops.difference(walls, night)
+        slits, cut = _slits(ground, limit, clock[0] >= 12, hour, origin, tilt)
+        number = f"Fiche nº {data['number']} : " if data.get("number") else ""
+        colophon = (f"{number}{height / 70.87:.0f} cm imprimés, soit {height // 1000} "
+                    f"{height % 1000:03} lignes de points chauffées une à une. Aucune encre.")
+        last = (1, 1, [_slant(mask, tilt)
+                       for mask in _prose([(french(colophon), _true(24))], 28)])
+        placed = _lodge(ground, walls, slits, items + [last],
+                        random.Random(_seed(data)), length >= MAX_LENGTH)
         length = int(length * STEP)
 
     text = Image.new("L", ground.size, 0)
-    keepout = []
-    for x, y, mask in placed[0] + placed[1]:
-        text.paste(mask, (x, y))
-        box = (x - PAD, y - PAD, x + mask.width + PAD, y + mask.height + PAD)
-        keepout.append(box)
-        shades = ground.crop(box).histogram()
+    keepout = slits
+    for x, y, mask in placed:
+        box = (x - PAD, y - PAD, x - PAD + mask.zone.width, y - PAD + mask.zone.height)
+        keepout.paste(255, box, mask.zone)
+        shades = ground.crop(box).histogram(mask.zone)
         if shades[0] and shades[255]:                # une niche
-            ground.paste(255 if shades[255] > shades[0] else 0, box)
-    text = text.point(lambda p: 255 if p > 255 - threshold else 0)
+            ground.paste(255 if shades[255] > shades[0] else 0, box, mask.zone)
+    for x, y, mask in placed + cut:
+        text.paste(255, (x, y), mask.point(lambda p: 255 if p > 255 - threshold else 0))
 
     path = data.get("image_path")
     if path and os.path.exists(path):
         plant = _picture(path, ground.size)
-        for box in keepout:
-            plant.paste(0, box)
+        plant.paste(0, mask=keepout)
     else:
-        plant = illustration.grow(ground.size, keepout,
-                                  _growth(data.get("silence")), _seed(data))
+        plant = illustration.grow(ground.size, keepout, growth, _seed(data))
 
     # superposer c'est inverser
     card = ImageChops.difference(ImageChops.difference(ground, plant), text)
-    card = card.crop((0, 0, PRINT_WIDTH, ground.height - CUT))
-    return card.point(lambda p: 255 - p, mode="1"), placed
+    card = card.crop((0, 0, PRINT_WIDTH, height))
+    return (card.point(lambda p: 255 - p, mode="1"),
+            (placed[:len(dreams)], placed[len(dreams):], cut))
 
 
 def render_card(data, output_path="artifact_card.png", threshold=THRESHOLD):

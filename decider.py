@@ -1,24 +1,24 @@
 #!/usr/bin/env python3
 """
-Étape 6 du MVP : la machine décide elle-même quand créer.
+La machine décide elle-même quand créer.
 
-Suit le découpage du document d'origine : une première passe ne produit pas de
-fiche, elle répond seulement `{print, reason, concept}`. Le concept retenu est
-ensuite transmis au générateur, qui écrit la fiche.
+Cette première passe ne produit pas de fiche : elle dit seulement oui ou non,
+pourquoi, et sur quel sujet. `generator.py` écrit ensuite la fiche.
 
-Le décideur ne peut juger que s'il sait où il en est : on lui donne l'heure, ce
-qu'il a déjà produit et depuis combien de temps il se tait. Sans ces repères il
-répond invariablement la même chose. S'y ajoute ce que perçoit `senses.py` : le
+La machine ne peut juger que si elle sait où elle en est : on lui donne l'heure, ce
+qu'elle a déjà produit et depuis combien de temps elle se tait. Sans ces repères,
+elle répond invariablement la même chose. S'y ajoute ce que perçoit `senses.py` : le
 ciel, la lune, son propre corps.
 
     python decider.py           # une décision, sans rien imprimer
 """
-import argparse
 import datetime
 import json
 
 from pydantic import BaseModel, Field
 
+import console
+import facts
 import generator
 import memory
 import senses
@@ -26,7 +26,9 @@ import senses
 # La décision est un jugement court : inutile d'y mettre le modèle le plus gros.
 MODEL = generator.MODEL
 MAX_TOKENS = 1000
-TEMPERATURE = 1.0
+TEMPERATURE = 0.8
+
+DAYS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
 
 SYSTEM_PROMPT = """\
 Tu es une entité artistique autonome reliée à une imprimante thermique.
@@ -48,16 +50,17 @@ ressemble à ce que tu as déjà fait.
 
 Réponds :
 - `should_print` : vrai seulement si quelque chose mérite d'être imprimé.
-- `reason` : une phrase courte, pour toi, jamais imprimée.
-- `concept` : si tu crées, le sujet en une phrase — de quoi guider la fiche sans
-  l'écrire. Il ne reprend ni les thèmes ni le vocabulaire de tes dernières
+- `reason` : une phrase courte et simple, pour toi, jamais imprimée.
+- `concept` : si tu crées, le sujet en dix mots : une chose, une bête ou un métier, et
+  ce qui lui arrive. On doit pouvoir le toucher ou le croiser ; ni lumière, ni temps,
+  ni silence, ni ombre. Il ne reprend ni les thèmes ni le vocabulaire de tes dernières
   fiches. Chaîne vide si tu ne crées pas."""
 
 
 class Decision(BaseModel):
     should_print: bool = Field(description="créer une fiche maintenant, ou non")
     reason: str = Field(description="une phrase courte, jamais imprimée")
-    concept: str = Field(description="le sujet si tu crées, sinon chaîne vide")
+    concept: str = Field(description="le sujet concret si tu crées, sinon chaîne vide")
 
 
 def gather_context():
@@ -67,12 +70,11 @@ def gather_context():
     activity = memory.activity()
     return {
         "heure": now.strftime("%H:%M"),
-        "date": now.strftime("%Y-%m-%d"),
-        "jour": now.strftime("%A"),
+        "date": f"{DAYS[now.weekday()]} {facts.day_name(now)} {now.year}",
         **senses.perceive(),
         "fiches_au_total": activity["total"],
-        "fiches_aujourd_hui": activity["today"],
-        "minutes_depuis_la_derniere": activity["minutes_since_last"],
+        "fiches_aujourd’hui": activity["today"],
+        "minutes_depuis_la_dernière": activity["minutes_since_last"],
     }
 
 
@@ -85,11 +87,10 @@ def _format_context(context):
     return "\n".join(lines)
 
 
-def decide(client=None, context=None, model=MODEL, avoid=None):
+def decide(context, model=MODEL):
     """Demande au modèle s'il veut créer. Renvoie une `Decision`."""
-    client = client or generator._client()
-    context = context if context is not None else gather_context()
-    avoid = memory.recent_summaries() if avoid is None else avoid
+    client = generator._client()
+    avoid = memory.recent_summaries()
 
     prompt = _format_context(context)
     if avoid:
@@ -122,13 +123,14 @@ def decide(client=None, context=None, model=MODEL, avoid=None):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("-m", "--model", default=MODEL)
-    ap.add_argument("--json", action="store_true", help="sortie brute")
+    ap = console.parser(__doc__)
+    generator.add_model(ap)
+    ap.add_argument("--json", action="store_true",
+                    help="la décision seule, en JSON")
     args = ap.parse_args()
 
     context = gather_context()
-    decision = decide(context=context, model=args.model)
+    decision = decide(context=context, model=args.mistral)
 
     if args.json:
         print(json.dumps(decision.model_dump(), ensure_ascii=False, indent=2))
@@ -139,8 +141,8 @@ def main():
     print("CRÉER" if decision.should_print else "SE TAIRE")
     print(f"  raison : {decision.reason}")
     if decision.concept:
-        print(f"  concept : {decision.concept}")
+        print(f"  sujet : {decision.concept}")
 
 
 if __name__ == "__main__":
-    main()
+    console.run(main)

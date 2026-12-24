@@ -148,9 +148,5 @@ cython_debug/
 artifacts.db
 art/
 generated_artifact.json
-generated_card.png
 artifact_card.png
 calibration.png
-
-# gardés en local : contenus de tiers, à ne pas publier
-/reference/
