@@ -74,6 +74,14 @@ def main():
     for line in ("ciel : nuages épars", "lune : ", "minutes depuis la dernière : jamais"):
         assert line in told, told
 
+    # le sujet retenu est le plus neuf des trois, à l'accord près
+    seen = ["Four et silence blanc — four à pain givré", "Mouette sur radiateur"]
+    ideas = ["un four à pizza gelé", "des mouettes givrées", "une fourmi chez le notaire"]
+    for _ in range(9):
+        assert decider._freshest(ideas, seen)[0] == ideas[2]
+    assert decider._roots("les croûtes gelées") == decider._roots("la croûte gelée")
+    assert decider._freshest([], seen) == [] and not decider._roots("1902 — 3 000 °C")
+
     print("senses : tout est bon")
 
 

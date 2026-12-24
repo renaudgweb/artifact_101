@@ -14,6 +14,9 @@ ciel, la lune, son propre corps.
 """
 import datetime
 import json
+import random
+import re
+from unicodedata import normalize
 
 from pydantic import BaseModel, Field
 
@@ -51,16 +54,37 @@ ressemble à ce que tu as déjà fait.
 Réponds :
 - `should_print` : vrai seulement si quelque chose mérite d'être imprimé.
 - `reason` : une phrase courte et simple, pour toi, jamais imprimée.
-- `concept` : si tu crées, le sujet en dix mots : une chose, une bête ou un métier, et
-  ce qui lui arrive. On doit pouvoir le toucher ou le croiser ; ni lumière, ni temps,
-  ni silence, ni ombre. Il ne reprend ni les thèmes ni le vocabulaire de tes dernières
-  fiches. Chaîne vide si tu ne crées pas."""
+- `concepts` : si tu crées, trois sujets sans aucun rapport entre eux, dix mots chacun :
+  une chose, puis une bête, puis un métier, et ce qui leur arrive. On doit pouvoir les
+  toucher ou les croiser ; ni lumière, ni temps, ni silence, ni ombre. Aucun ne reprend
+  les thèmes ni le vocabulaire de tes dernières fiches. Liste vide si tu ne crées pas."""
 
 
 class Decision(BaseModel):
     should_print: bool = Field(description="créer une fiche maintenant, ou non")
     reason: str = Field(description="une phrase courte, jamais imprimée")
-    concept: str = Field(description="le sujet concret si tu crées, sinon chaîne vide")
+    concepts: list[str] = Field(
+        description="trois sujets concrets si tu crées, sinon liste vide")
+
+    @property
+    def concept(self):
+        """Le sujet retenu, chaîne vide s'il n'y en a pas."""
+        return self.concepts[0] if self.concepts else ""
+
+
+def _roots(text):
+    """Les mots d'un texte, réduits à ce qui ne change pas : « gelée » vaut « gelés »."""
+    words = [w for w in re.findall(r"\w{4,}", text.lower())
+             if w not in generator.field_note.HOLLOW]
+    return {re.sub(r"[^a-z]", "", normalize("NFD", w)).rstrip("esx")[:5] for w in words} - {""}
+
+
+def _freshest(concepts, seen):
+    """Les sujets, du plus neuf au plus rebattu. Le modèle s'accroche aux fiches qu'on
+    lui demande d'éviter : on compte donc à sa place les mots qu'il leur reprend."""
+    old = _roots(" ".join(seen))
+    concepts = random.sample(concepts, len(concepts))    # à égalité, le sort tranche
+    return sorted(concepts, key=lambda c: len(_roots(c) & old))
 
 
 def gather_context():
@@ -119,6 +143,7 @@ def decide(context, model=MODEL):
             "Décision illisible : "
             f"{response.choices[0].message.content!r}"
         )
+    parsed.concepts = _freshest(parsed.concepts, avoid)
     return parsed
 
 

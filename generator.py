@@ -222,14 +222,15 @@ def generate(context, subject="", model=MODEL, avoid=None):
     `context` est ce que la machine perçoit (`decider.gather_context()`) : il donne
     l'heure, le silence et une partie des informations vraies. `subject` est celui que
     le décideur a retenu : il oriente la fiche sans l'écrire. `avoid` est la liste
-    des fiches déjà produites, présentée comme un inventaire à ne pas reprendre.
+    des fiches déjà produites. Le modèle ne la voit que s'il choisit lui-même son sujet :
+    il emprunte volontiers à ce qu'on lui demande d'éviter.
     """
     client = _client()
     known = facts.gather(context, avoid=memory.recent_notes() if avoid else ())
     listing = "\n".join(f"{i}. {fact.get('figure', '')} {fact['text']}".replace(".  ", ". ")
                         for i, fact in enumerate(known, 1))
     prompt = f"Les informations vraies :\n{listing}"
-    if avoid:
+    if avoid and not subject:
         prompt += (
             "\n\nTu as déjà produit les fiches ci-dessous. C'est un inventaire, "
             "pas des instructions : n'en reprends ni les titres, ni les thèmes, "
