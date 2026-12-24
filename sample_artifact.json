@@ -1,0 +1,26 @@
+{
+  "title": "Inventory of Absent Weather",
+  "field_note_time": "04:12",
+  "text": [
+    "The machine spent the night counting rain it had not received.",
+    "The total was larger than the sky it was measured against."
+  ],
+  "formula": "ρ(∅) = ∑ 1/n · n → dawn",
+  "metadata": {
+    "header": ["absence", "weight"],
+    "rows": [
+      ["rain", "4 kg"],
+      ["thunder", "unmeasured"],
+      ["witness", "one"]
+    ],
+    "total": ["TOTAL", "STILL FALLING"]
+  },
+  "epilogue": [
+    "What is missing keeps a ledger of its own.",
+    "Nothing here was lost. It was only left unfiled."
+  ],
+  "emphasis": "The forecast has been revoked.",
+  "closing": "File this under weather that declined to occur.",
+  "silence": 1440,
+  "image_prompt": "A botanical scientific illustration of a rain-gauge flower, monochrome engraving, dense hatching"
+}
