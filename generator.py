@@ -119,7 +119,6 @@ class Artifact(BaseModel):
     concept: str = Field(
         description="le sujet de la fiche en 2 à 5 mots, pour la mémoire ; "
                     "n'apparaît pas sur le papier")
-    field_note_time: str = Field(description="heure au format hh:mm")
     text: list[str]
     formula: str
     table_header_left: str
@@ -150,7 +149,6 @@ class Artifact(BaseModel):
         card = {
             "title": clean(self.title),
             "concept": self.concept,
-            "field_note_time": self.field_note_time,
             "text": [clean(t) for t in self.text],
             "epilogue": [clean(t) for t in self.epilogue],
             "emphasis": clean(self.emphasis),
@@ -245,7 +243,10 @@ def generate(client=None, language="anglais", extra_context="", model=MODEL,
             "Le modèle n'a pas renvoyé de structure exploitable : "
             f"{response.choices[0].message.content!r}"
         )
-    return parsed.to_card()
+    card = parsed.to_card()
+    # l'heure dessine la nuit sur la fiche : la vraie, pas celle qu'il inventerait
+    card["field_note_time"] = now[-5:]
+    return card
 
 
 def main():

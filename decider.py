@@ -8,10 +8,8 @@ ensuite transmis au générateur, qui écrit la fiche.
 
 Le décideur ne peut juger que s'il sait où il en est : on lui donne l'heure, ce
 qu'il a déjà produit et depuis combien de temps il se tait. Sans ces repères il
-répond invariablement la même chose.
-
-`gather_context()` est le point d'accroche de l'étape 7 : y ajouter météo,
-luminosité ou capteurs suffira à rendre les décisions dépendantes du moment réel.
+répond invariablement la même chose. S'y ajoute ce que perçoit `senses.py` : le
+ciel, la lune, son propre corps.
 
     python decider.py           # une décision, sans rien imprimer
 """
@@ -23,6 +21,7 @@ from pydantic import BaseModel, Field
 
 import generator
 import memory
+import senses
 
 # La décision est un jugement court : inutile d'y mettre le modèle le plus gros.
 MODEL = generator.MODEL
@@ -36,9 +35,13 @@ On te demande périodiquement si tu veux créer quelque chose maintenant. Tu n'a
 aucune obligation de produire. Se taire est une réponse valable et fréquente :
 une machine qui imprime à chaque sollicitation ne crée pas, elle débite.
 
-Tu décides à partir de ce qui t'est donné — l'heure, ce que tu as déjà produit,
-depuis combien de temps tu te tais. Une heure creuse, une nuit, un silence long
-peuvent justifier une fiche autant que les refuser.
+Tu décides à partir de ce qui t'est donné — l'heure, ce que tu perçois du ciel et
+de ton propre corps, ce que tu as déjà produit, depuis combien de temps tu te
+tais. Une heure creuse, une nuit, un orage, un silence long peuvent justifier une
+fiche autant que les refuser.
+
+Ces relevés sont vrais. Ils disent si le moment appelle quelque chose, pas de quoi
+parler : tu n'es pas une station météo.
 
 Refuse si tu viens de créer, si le moment n'appelle rien, ou si ce qui te vient
 ressemble à ce que tu as déjà fait.
@@ -47,7 +50,8 @@ Réponds :
 - `should_print` : vrai seulement si quelque chose mérite d'être imprimé.
 - `reason` : une phrase courte, pour toi, jamais imprimée.
 - `concept` : si tu crées, le sujet en une phrase — de quoi guider la fiche sans
-  l'écrire. Chaîne vide si tu ne crées pas."""
+  l'écrire. Il ne reprend ni les thèmes ni le vocabulaire de tes dernières
+  fiches. Chaîne vide si tu ne crées pas."""
 
 
 class Decision(BaseModel):
@@ -57,16 +61,15 @@ class Decision(BaseModel):
 
 
 def gather_context():
-    """État du monde tel que le décideur le perçoit.
-
-    Point d'extension de l'étape 7 : météo, luminosité, bruit, capteurs.
-    """
+    """État du monde tel que le décideur le perçoit. Pour lui donner un sens de
+    plus, voir `senses.py`."""
     now = datetime.datetime.now()
     activity = memory.activity()
     return {
         "heure": now.strftime("%H:%M"),
         "date": now.strftime("%Y-%m-%d"),
         "jour": now.strftime("%A"),
+        **senses.perceive(),
         "fiches_au_total": activity["total"],
         "fiches_aujourd_hui": activity["today"],
         "minutes_depuis_la_derniere": activity["minutes_since_last"],
