@@ -1,4 +1,4 @@
-# AI Artifact Machine — impression sur Epson TM-T88III
+# AI Artifact Machine
 
 Un agent décide de créer une fiche « field note », la compose en image et
 l'imprime sur une Epson TM-T88III (port série, papier 80 mm, coupe automatique).
