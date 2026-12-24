@@ -84,3 +84,8 @@ suivante remet l'imprimante en ordre avant de commencer.
 
 Ne pas lancer deux impressions en même temps (par exemple `make_card.py --print`
 pendant que `agent.py` imprime) : les deux fiches se mélangeraient.
+
+## Licence
+
+Code sous licence MIT (`LICENSE`). Les polices Noto de `fonts/` restent sous licence
+SIL OFL 1.1 (`fonts/OFL.txt`).
