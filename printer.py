@@ -15,6 +15,7 @@ laisse une strie dans les noirs. On charge plutôt chaque tranche en mémoire
 (GS *), qui sort ensuite d'un seul élan (GS /), et on coupe entre deux tranches là
 où il y a le moins de noir. Spécification Epson du TM-T88III, § 1.1 et 3.
 """
+import fcntl
 import os
 import sys
 import termios
@@ -24,6 +25,7 @@ from PIL import Image, ImageChops
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(_HERE, "TM_88"))
 
+import console  # noqa: E402
 from tm88 import BANDE, ESC, GS, LARGEUR, ErreurImprimante, Imprimante  # noqa: E402
 
 DEFAULT_DEVICE = "/dev/ttyUSB0"
@@ -95,11 +97,19 @@ def print_image(path, device=DEFAULT_DEVICE, baud=DEFAULT_BAUD):
     resync = bytes(BANDE * LARGEUR // 8) + ESC + b"@"
 
     size = len(resync) + page.width // 8 * page.height
+    # deux fiches envoyées à la fois se mélangeraient. Le dossier du pilote sert de
+    # jeton : la seconde attend que la première le rende, même d'un autre programme
+    token = os.open(os.path.join(_HERE, "TM_88"), os.O_RDONLY)
     try:
+        try:
+            fcntl.flock(token, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            console.log("Une autre fiche s'imprime : celle-ci attend son tour.")
+            fcntl.flock(token, fcntl.LOCK_EX)
         with Imprimante(device, baud) as p:
             if _check_state(p)["papier_presque_vide"]:
-                print("Papier bientôt épuisé : prévois un rouleau.")
-            print(f"Envoi à l'imprimante : {size * 10 / baud:.0f} secondes environ")
+                console.log("Papier bientôt épuisé : prévois un rouleau.")
+            console.log(f"Envoi à l'imprimante : {size * 10 / baud:.0f} secondes environ")
             p.brut(resync)
             for top, end in _slices(page):
                 # l'imprimante lit colonne par colonne ; 1 = noir, à l'inverse de Pillow
@@ -115,3 +125,5 @@ def print_image(path, device=DEFAULT_DEVICE, baud=DEFAULT_BAUD):
         raise ErreurImprimante(
             f"Port série {device} inutilisable : adaptateur USB "
             "branché ? utilisateur dans le groupe dialout ?") from exc
+    finally:
+        os.close(token)

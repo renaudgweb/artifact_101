@@ -1,0 +1,27 @@
+{# un fait : il penche, et sa source se touche #}
+{% macro fact(fact, tag='aside') %}
+{% if fact %}
+<{{ tag }} class="vrai">
+  <p>{% if fact.figure %}<b>{{ fact.figure|fr }}</b> {% endif %}{{ fact.text|fr }}</p>
+  <cite>{% if fact.url %}<a href="{{ fact.url }}" rel="noreferrer">{{ fact.source|fr }}</a>{% else %}{{ fact.source|fr }}{% endif %}</cite>
+</{{ tag }}>
+{% endif %}
+{% endmacro %}
+
+{# une ligne du journal : ce que la machine note penche, ce que le modèle écrit non #}
+{% macro line(voices) %}
+{%- for voice, text in voices -%}
+{{ ' ' if text[0] == ' ' }}{%- if voice == 'dream' -%}<span class="reve">{{ text|fr }}</span>
+{%- elif voice == 'card' -%}<a href="{{ url_for('card', artifact_id=text.split()[-1]) }}">{{ text|fr }}</a>
+{%- else -%}{{ text|fr }}
+{%- endif -%}
+{{ ' ' if text[-1] == ' ' }}{%- endfor -%}
+{% endmacro %}
+
+{# une fiche couchée : son mot géant se lit en travers #}
+{% macro strip(card) %}
+<a class="bande" href="{{ url_for('card', artifact_id=card.id) }}" style="--long: {{ card.height / card.width }}; --part: {{ card.scale }}">
+  <img src="{{ url_for('picture', artifact_id=card.id) }}" width="{{ card.width }}" height="{{ card.height }}" loading="lazy"
+       alt="Fiche nº {{ card.id }}{% if card.word %}, le mot {{ card.word }}{% endif %}">
+</a>
+{% endmacro %}

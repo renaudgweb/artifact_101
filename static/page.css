@@ -1,0 +1,233 @@
+/* La page obéit aux lois de la fiche : deux encres, le noir et le blanc ; superposer,
+   c'est inverser ; ce qui penche est vrai, le reste est rêvé. Une loi de plus, parce
+   qu'une page se touche : ce qui est souligné obéit. */
+
+@font-face { font-family: Voix; src: url(/polices/NotoSerif-CondensedSemiBold.ttf); font-display: swap; }
+@font-face { font-family: Voix; src: url(/polices/NotoSerif-CondensedSemiBoldItalic.ttf); font-style: italic; font-display: swap; }
+@font-face { font-family: Mur; src: url(/polices/NotoSerifDisplay-ExtraCondensedBlack.ttf); font-display: swap; }
+@font-face { font-family: Mur; src: url(/polices/NotoSerifDisplay-ExtraCondensedBlackItalic.ttf); font-style: italic; font-display: swap; }
+
+:root {
+  --marge: clamp(1.1rem, 5vw, 5rem);
+  --papier: 18.5vw;                     /* 72 mm de papier : toutes les bandes à l'échelle */
+  --menu: 4.5rem;
+  background: #fff;
+  color: #000;
+  color-scheme: light;
+  -webkit-text-size-adjust: 100%;
+}
+*, ::before, ::after { box-sizing: border-box; }
+body {
+  margin: 0;
+  overflow-x: hidden;
+  font: italic 1.125rem/1.5 Voix, Georgia, serif;
+  font-synthesis: none;
+}
+main { overflow-x: clip; }
+p, h1, h2, h3, ol, figure { margin: 0; padding: 0; }
+ol { list-style: none; }
+h1, h2, h3, .heure b, .vrai b {
+  font-family: Mur, Georgia, serif;
+  font-weight: 400;
+  line-height: .95;
+  text-wrap: balance;
+}
+h1 { font-size: clamp(3.2rem, min(10.5vw, 17vh), 10rem); line-height: .88; }
+kbd { font: inherit; white-space: nowrap; border-bottom: 1px dotted; }
+.reve { font-style: normal; }
+
+/* la nuit : un voile qui inverse tout ce qu'il couvre, même limite que sur une fiche */
+.nuit {
+  position: fixed;
+  inset: -100vh -20vw;
+  pointer-events: none;
+  background: #fff;
+  mix-blend-mode: difference;
+  transform: translateY(calc(var(--niveau) * 100vh)) rotate(var(--pente));
+  clip-path: inset(33.333% 0 -100% 0);
+}
+.soir .nuit { clip-path: inset(-100% 0 66.667% 0); }
+@media print { .nuit { display: none; } }
+
+/* ce qui est souligné obéit ; au survol, le trait monte et le mot s'inverse */
+a, button, label[for=tour] {
+  color: inherit;
+  text-decoration: none;
+  background: linear-gradient(currentColor, currentColor) 0 100% / 100% 2px no-repeat;
+}
+button {
+  font: 400 italic 2rem/1.1 Mur, Georgia, serif;
+  padding: .3em .1em .25em;
+  border: 0;
+  border-radius: 0;
+  background-size: 100% 5px;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  a:not(.bande):hover, button:hover, label[for=tour]:hover { color: #fff; background: #000; }
+}
+button:active { color: #fff; background: #000; }
+:focus-visible { outline: 3px solid #000; outline-offset: 4px; }
+[aria-current] { background-size: 100% 6px; }
+input, textarea {
+  font: inherit;
+  font-style: normal;                   /* ce qu'on lui dit, elle le rêvera */
+  color: inherit;
+  background: #fff;
+  border: 0;
+  border-bottom: 5px solid;
+  border-radius: 0;
+  padding: .2em .1em;
+}
+textarea { display: block; width: 100%; border: 5px solid; padding: 1rem; line-height: 1.6; resize: vertical; }
+
+.saut { position: absolute; left: var(--marge); top: -10rem; z-index: 1; background-color: #fff; }
+.saut:focus { top: .5rem; }
+nav[aria-label="Les pages"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 2rem;
+  align-items: center;
+  min-height: var(--menu);
+  padding: .6rem var(--marge);
+}
+nav a { padding: .45rem 0 .3rem; }
+
+/* le seuil : l'heure s'écrit sur la limite de la nuit, l'état du côté où il y a la place */
+.seuil { display: flex; flex-direction: column; min-height: calc(100svh - var(--menu)); }
+.heure {
+  padding: 0 var(--marge);
+  text-align: right;
+  transform: rotate(var(--pente));
+  margin-top: max(0px, var(--niveau) * 100svh - var(--menu) - 5.4rem);
+}
+.heure b { font-size: 4.5rem; margin-right: .1em; }
+.etat { padding: 2.5rem var(--marge) 3rem; }
+.tard .etat { order: -1; min-height: calc(var(--niveau) * 100svh - var(--menu) - 5.4rem); padding-top: 1rem; }
+.tard .heure { margin-top: 0; }
+.etat { display: grid; grid-template-columns: minmax(0, 1fr) 11rem; gap: 0 2rem; align-content: start; }
+.etat h1 { max-width: 12ch; }
+.etat p { max-width: 58ch; margin-top: 2rem; }
+.etat .loi { grid-area: 1 / 2; margin-top: .6rem; }
+.loi > * { display: block; }
+.demande { grid-column: 1 / -1; }
+.demande { display: flex; flex-wrap: wrap; gap: .4rem 1rem; align-items: baseline; margin-top: 2rem; }
+.demande input { flex: 1 1 14rem; max-width: 30rem; min-width: 0; font-size: 1.3rem; }
+.demande small { flex-basis: 100%; }
+small { font-size: 1rem; }
+
+/* une fiche sort du bord gauche, couchée : son mot géant se lit */
+.fiche { padding-top: 1.5rem; }
+.bande {
+  display: block;
+  position: relative;
+  height: calc(var(--papier) * var(--part));
+  width: min(100vw, var(--papier) * var(--part) * var(--long));
+  background: none;
+  border: solid #000;
+  border-width: 1px 1px 1px 0;
+  overflow: hidden;
+}
+.bande img {
+  position: absolute;
+  left: 0;
+  top: 100%;
+  width: calc(var(--papier) * var(--part));
+  height: auto;
+  transform-origin: 0 0;
+  transform: rotate(-90deg);
+}
+.fiche h2 { font-size: clamp(2.2rem, 5vw, 4.5rem); line-height: 1.2; padding: 1.2rem var(--marge) 0; }
+.etiquette { padding: .9rem var(--marge) 0; }
+
+/* le silence entre deux fiches a la hauteur de sa durée ; les faits y tombent */
+.silence {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 2.5rem 1.5rem;
+  align-content: space-between;
+  min-height: calc(var(--duree) * 85vh);
+  padding: 3.5rem var(--marge);
+}
+.silence h3 { grid-column: 7 / -1; font-size: clamp(1.6rem, 3vw, 2.6rem); text-align: right; }
+.silence .refus { grid-column: 1 / 7; }
+.silence .vrai { grid-column: 2 / 8; }
+.silence .vrai ~ .vrai { grid-column: 7 / 13; }
+.silence .vrai ~ .vrai ~ .vrai { grid-column: 1 / 7; }
+
+.vrai { max-width: 34rem; transform: rotate(var(--pente)); }
+.vrai b { font-size: 3.6rem; margin-right: .08em; }
+.vrai cite { display: block; font-size: 1rem; margin-top: .3rem; }
+
+.bout { padding: 2rem var(--marge) 7rem; }
+.tete { padding: 1.5rem var(--marge) 2.5rem; }
+.tete p { max-width: 58ch; margin-top: 2.2rem; }
+.tete ~ .vrai { margin: 3rem var(--marge) 8rem; }
+
+/* une fiche seule : le papier debout, ses textes à côté ; un quart de tour le couche */
+.lecture {
+  display: grid;
+  grid-template: "papier tete" auto "papier textes" 1fr "voisines voisines" auto / minmax(0, 26rem) minmax(0, 1fr);
+  gap: 3rem 6vw;
+  padding: 1rem var(--marge) 6rem;
+}
+.lecture > header { grid-area: tete; }
+.papier { grid-area: papier; }
+.textes { grid-area: textes; }
+.voisines { grid-area: voisines; }
+.lecture h1 { max-width: 14ch; font-size: clamp(3rem, min(7.4vw, 15vh), 8rem); line-height: .96; }
+.lecture header p, .lecture header form { margin-top: 1.8rem; }
+.lecture form small { margin-left: 1rem; }
+.papier { position: relative; }
+.papier img { display: block; width: 100%; height: auto; outline: 1px solid; }
+.tourner input { position: absolute; opacity: 0; }
+.tourner label { cursor: pointer; padding: .45rem 0 .3rem; }
+.tourner :not(:checked) + label span:last-child, .tourner :checked + label span:first-child { display: none; }
+.tourner :focus-visible + label { outline: 3px solid; outline-offset: 4px; }
+.lecture:has(#tour:checked) { grid-template: "tete" "papier" "textes" "voisines" / minmax(0, 1fr); }
+.lecture:has(#tour:checked) .papier {
+  --large: calc((100vw - 2 * var(--marge)) / var(--long));
+  height: var(--large);
+}
+.lecture:has(#tour:checked) .papier img {
+  position: absolute;
+  top: 100%;
+  width: var(--large);
+  transform-origin: 0 0;
+  transform: rotate(-90deg);
+}
+.textes .reve { font-size: 1.45rem; line-height: 1.45; max-width: 34ch; margin-bottom: 2.2rem; }
+.textes .vrai { margin: 0 0 3rem 12%; }
+.voisines p + p { margin-top: .8rem; }
+
+/* le journal : chaque ligne est en retrait selon son heure */
+.jour { padding: 1rem var(--marge) 3rem; }
+.jour h2 { font-size: clamp(2rem, 4vw, 3.4rem); margin-bottom: 1.4rem; }
+.jour li { margin-left: calc(var(--place) * 45%); max-width: 40rem; padding: .35rem 0 .35rem 4.6rem; text-indent: -4.6rem; }
+.jour time { display: inline-block; min-width: 4.6rem; text-indent: 0; }
+.jour .vrai { margin: 3rem 0 0 8%; }
+
+.reglages { padding: 0 var(--marge) 3rem; max-width: 62rem; }
+.phrase { font-size: clamp(1.4rem, 2.6vw, 2rem); line-height: 1.7; margin-bottom: 1.6rem; }
+.phrase input { width: 3.6em; text-align: center; }
+#limites { max-width: 58ch; margin: 1.2rem 0 1.6rem; }
+.gestes { display: flex; flex-wrap: wrap; gap: 1rem 3rem; }
+.suivi { margin-top: 2rem; min-height: 9rem; }
+.suivi li + li { margin-top: .4rem; }
+.patience { padding: 0 var(--marge); }
+
+@media (max-width: 45rem) {
+  body { font-size: 1.0625rem; }
+  .etat { display: block; }
+  .etat .loi { margin-top: 2rem; }
+  .silence { display: block; }
+  .silence > * + * { margin-top: 2.2rem; }
+  .silence .vrai:nth-of-type(even) { margin-left: 14%; }
+  .lecture { grid-template: "tete" "papier" "textes" "voisines" / minmax(0, 1fr); gap: 2.4rem; }
+  .textes .reve { font-size: 1.3rem; }
+  .jour li { margin-left: calc(var(--place) * 18%); }
+  .heure b { font-size: 3.6rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .papier img { transition: transform .5s cubic-bezier(.2, .7, .2, 1); }
+}

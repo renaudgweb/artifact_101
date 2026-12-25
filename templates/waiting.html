@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% import "pieces.html" as p %}
+{% block title %}{{ told }}{% endblock %}
+{% block head %}<noscript><meta http-equiv="refresh" content="4"></noscript>{% endblock %}
+{% block pause %}2{% endblock %}
+{% block main %}
+<header class="tete">
+  <h1>{{ told|fr }}</h1>
+  <ol class="suivi" id="suivi" data-vif aria-live="polite">
+  {% for voices in lines %}
+    <li>{{ p.line(voices) }}</li>
+  {% endfor %}
+  </ol>
+</header>
+<p class="patience">La page suivra d’elle-même. En attendant :</p>
+{{ p.fact(fact) }}
+{% endblock %}

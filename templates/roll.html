@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% import "pieces.html" as p %}
+{% block main %}
+{% if first %}
+<header class="seuil">
+  <p class="heure" id="heure" data-vif><b>{{ hour|fr }}</b> {{ sun|fr }}</p>
+  <div class="etat">
+    <div id="etat" data-vif>
+      <h1>{% if busy %}La machine travaille.{% elif quiet is none %}La machine n’a encore rien dit.{% else %}La machine se tait depuis {{ quiet|fr }}.{% endif %}</h1>
+      <p>
+      {% if busy %}<a href="{{ url_for('waiting') }}">La regarder faire</a>
+      {% elif state == 'resting' %}Elle se demandera vers {{ due|fr }} si elle a quelque chose à dire.
+      {% elif state == 'thinking' %}Elle se demande en ce moment si elle a quelque chose à dire.
+      {% else %}Personne ne l’a réveillée. Pour qu’elle décide seule, lancer <kbd>python agent.py</kbd> dans un terminal.
+      {% endif %}
+      {% if refusals %}Elle a préféré se taire {% if refusals|length == 1 %}une fois :{% else %}{{ refusals|length }} fois. La dernière :{% endif %} <span class="reve">« {{ refusals[0]|fr }} »</span>{% endif %}
+      </p>
+    </div>
+    <form class="demande" method="post" action="{{ url_for('ask') }}">
+      <label for="sujet">Demande-lui une fiche sur</label>
+      <input id="sujet" name="sujet" maxlength="{{ subject_max }}" autocomplete="off" aria-describedby="libre">
+      <button>Demander</button>
+      <small id="libre">Laisse vide, elle choisira. Cette fiche-là ne s’imprimera que si tu le demandes.</small>
+    </form>
+    <p class="loi"><i>Ce qui penche est vrai,</i> <span class="reve">le reste est rêvé,</span> <u>ce qui est souligné obéit.</u></p>
+  </div>
+</header>
+{% endif %}
+{% for card in cards %}
+<article class="fiche">
+  {% if card.width %}{{ p.strip(card) }}{% endif %}
+  <h2><a class="reve" href="{{ url_for('card', artifact_id=card.id) }}">{{ card.title|fr }}</a></h2>
+  <p class="etiquette">nº {{ card.id }}, {{ card.day|fr }} à {{ card.hour|fr }}, {{ 'imprimée' if card.printed else 'jamais imprimée' }}</p>
+</article>
+{% if card.quiet %}
+<section class="silence" style="--duree: {{ card.gap }}">
+  <h3>{{ card.quiet|fr }} de silence</h3>
+  {% if card.refusals %}
+  <p class="refus">{{ 'Une' if card.refusals|length == 1 else card.refusals|length }} fois, elle s’est demandé si elle avait quelque chose à dire. Non : <span class="reve">« {{ card.refusals[0]|fr }} »</span></p>
+  {% endif %}
+  {{ p.fact(card.fact) }}
+  {% if loop.first and first %}{% for reading in readings %}{{ p.fact(reading) }}{% endfor %}{% endif %}
+</section>
+{% endif %}
+{% endfor %}
+<footer class="bout">
+{% if end %}
+  {% if cards %}
+  <p>Ici commence le rouleau, le {{ cards[-1].day|fr }}. {% if end.printed %}Depuis, {{ end.printed }} fiche{{ 's' if end.printed > 1 }} imprimée{{ 's' if end.printed > 1 }} : {{ '%.0f'|format(end.cm) }} cm de papier, sans une goutte d’encre.{% endif %}</p>
+  {% endif %}
+{% else %}
+  <p><a href="{{ url_for('roll', avant=cards[-1].id) }}">Dérouler encore</a></p>
+{% endif %}
+</footer>
+{% endblock %}

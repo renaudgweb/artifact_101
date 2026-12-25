@@ -111,7 +111,7 @@ def attempt(name, read, default):
     try:
         return read()
     except Exception as exc:
-        print(f"{name} : pas de réponse ({console.why(exc)})", flush=True)
+        console.log(f"{name} : pas de réponse ({console.why(exc)})")
         return default
 
 

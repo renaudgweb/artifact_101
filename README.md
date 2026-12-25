@@ -60,6 +60,7 @@ Une fiche mesure environ 35 cm et sort en 45 secondes à 38400 bauds.
 | `python make_card.py --inventer --imprimer` | demande une fiche à Mistral, puis l'imprime |
 | `python agent.py` | la machine livrée à elle-même : un cycle toutes les 30 minutes |
 | `python agent.py --une-fois --sans-imprimer` | un seul cycle, pour voir |
+| `python web.py` | sa page : le rouleau, le journal, le caractère |
 | `python memory.py` | les dernières fiches ; `--bilan` les compte |
 | `python senses.py` | ce que la machine perçoit en ce moment |
 | `python facts.py` | ce qu'elle pourrait affirmer en ce moment |
@@ -85,7 +86,37 @@ en tête de `field_note.py`) :
 | `notes` | les faits, dans l'ordre des paragraphes de `text` qui les appellent : `figure` (facultatif, en grand), `text`, `source` |
 | `silence` | minutes depuis la fiche précédente : la plante grandit avec lui et fleurit au bout d'une semaine |
 
-## 5. D'où vient ce qui penche
+## 5. Ouvrir sa page
+
+```bash
+python web.py
+```
+
+La page s'ouvre à l'adresse http://127.0.0.1:8000, sur cet ordinateur seulement. Pour la
+voir depuis un téléphone ou un autre ordinateur de la maison :
+
+```bash
+python web.py -a 0.0.0.0:8000
+```
+
+- **Le rouleau** : toutes les fiches, couchées pour que leur mot se lise. Le blanc qui les
+  sépare a la hauteur du silence de la machine. On lui demande ici une fiche, sur un sujet
+  ou non ; chaque fiche a sa page, où on l'imprime.
+- **Le journal** : ce qui s'est passé, et pourquoi elle s'est tue.
+- **Son caractère** : qui elle est, à quel rythme elle réfléchit, combien de fiches elle
+  fait par jour. Un réglage vaut tout de suite, sans relancer `agent.py`.
+
+La page suit la règle des fiches, avec une loi de plus : ce qui est souligné obéit. La nuit
+y tombe et s'y retire à l'heure qu'il est.
+
+La page et la machine sont deux programmes : pour que la machine décide seule, lancer
+aussi `python agent.py`. Ses options `-i` et `--par-jour` sont retenues d'une fois sur
+l'autre et s'affichent sur la page.
+
+**Pas de mot de passe** : qui ouvre la page peut imprimer et changer les réglages. Elle
+refuse les visites venues d'un autre site, mais ne doit jamais être ouverte sur Internet.
+
+## 6. D'où vient ce qui penche
 
 Le modèle n'écrit jamais un fait. On lui en propose une quinzaine, il choisit par numéro
 ceux dont il part, et le programme les imprime tels quels. Un passage où il glisse un
@@ -114,9 +145,9 @@ Une source en panne est signalée dans le journal, et la machine s'en passe.
 degré, une dizaine de kilomètres. Wikipédia et le Wiktionnaire reçoivent la date et le
 mot géant. Mistral reçoit les relevés et les titres des fiches passées. La position n'y
 est pas, mais les heures du soleil la laissent deviner. Elles s'impriment aussi sur la
-fiche : y penser avant d'en publier une photo.
+fiche et s'affichent sur la page : y penser avant d'en publier une image.
 
-## 6. Si rien ne sort
+## 7. Si rien ne sort
 
 | Message | À vérifier |
 |---|---|
@@ -125,14 +156,15 @@ fiche : y penser avant d'en publier une photo.
 | `Capot ouvert`, `Plus de papier` | refermer le capot, changer le rouleau |
 | `L'imprimante signale une erreur` | voyant ERROR : éteindre puis rallumer l'imprimante |
 | `L'imprimante reste occupée` | papier ou capot pendant l'impression ; l'envoi attend 2 minutes avant d'abandonner |
+| `l'adresse … est déjà prise` | la page est déjà ouverte ailleurs ; en choisir une autre (`-a 127.0.0.1:8001`) |
 | `le serveur a répondu 401` ou `403` | clé Mistral fausse, ou modèle absent de l'abonnement (`-m`) |
 
 Une fiche qui n'a pas pu sortir reste en mémoire, marquée « non imprimée ». Après une
 impression interrompue il n'y a rien à faire : la suivante remet l'imprimante en ordre
 avant de commencer.
 
-Ne pas lancer deux impressions en même temps (par exemple `make_card.py --imprimer`
-pendant que `agent.py` imprime) : les deux fiches se mélangeraient.
+Deux impressions lancées en même temps ne se mélangent pas : la seconde attend son tour.
+Seul `TM_88/tm88.py`, utilisé directement, ne connaît pas cette file d'attente.
 
 ## Licence
 

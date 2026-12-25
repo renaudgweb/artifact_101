@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% import "pieces.html" as p %}
+{% block title %}{{ card.title }}{% endblock %}
+{% block main %}
+<article class="lecture">
+  <header>
+    <h1 class="reve">{{ card.title|fr }}</h1>
+    <p>Fiche nº {{ card.id }}, du {{ card.day|fr }} à {{ card.hour|fr }}. {{ 'Elle est sortie de l’imprimante.' if card.printed else 'Elle n’a jamais été imprimée.' }}</p>
+    {% if card.width %}
+    <form method="post" action="{{ url_for('print_it', artifact_id=card.id) }}">
+      <button aria-describedby="papier">{{ 'L’imprimer encore' if card.printed else 'L’imprimer' }}</button>
+      <small id="papier">{{ '%.0f'|format(card.height / card.width * 7.2) }} cm de papier, coupés à la fin.</small>
+    </form>
+    <p class="tourner"><input type="checkbox" id="tour"><label for="tour"><span>↺ Tourner la fiche{% if card.word %} pour lire son mot{% endif %}</span><span>↻ Redresser la fiche</span></label></p>
+    {% endif %}
+  </header>
+  {% if card.width %}
+  <figure class="papier" style="--long: {{ card.height / card.width }}">
+    <img src="{{ url_for('picture', artifact_id=card.id) }}" width="{{ card.width }}" height="{{ card.height }}"
+         alt="La fiche telle qu’elle s’imprime.{% if card.word %} Son mot géant est {{ card.word }}.{% endif %} Ses textes sont repris sur cette page.">
+  </figure>
+  {% endif %}
+  <div class="textes">
+    {% for text in card.dreams if text %}
+    <p class="reve">{{ text|fr }}</p>
+    {% if loop.index0 < card.notes|length %}{{ p.fact(card.notes[loop.index0]) }}{% endif %}
+    {% endfor %}
+    {% if card.etymology %}<aside class="vrai"><p>{{ card.etymology|fr }}</p><cite>Wiktionnaire</cite></aside>{% endif %}
+  </div>
+  <nav class="voisines" aria-label="Les fiches voisines">
+    {% if older %}<p>Avant elle, <a class="reve" href="{{ url_for('card', artifact_id=older.id) }}" rel="prev">{{ older.title|fr }}</a></p>{% endif %}
+    {% if newer %}<p>Après elle, <a class="reve" href="{{ url_for('card', artifact_id=newer.id) }}" rel="next">{{ newer.title|fr }}</a></p>{% endif %}
+  </nav>
+</article>
+{% endblock %}

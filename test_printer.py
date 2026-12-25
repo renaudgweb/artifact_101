@@ -9,9 +9,12 @@ une réinitialisation l'efface avant qu'il ne s'imprime.
 
     python test_printer.py
 """
+import fcntl
 import os
 import tempfile
 import termios
+import threading
+import time
 
 from PIL import Image
 
@@ -133,6 +136,18 @@ def main():
         port = FakePort(*states)
         expect_error(word, send, path, port)
         assert b"\x1d*" not in port.received, word
+
+    # une autre fiche s'imprime : celle-ci attend qu'elle ait fini
+    token = os.open("TM_88", os.O_RDONLY)
+    fcntl.flock(token, fcntl.LOCK_EX)
+    port = FakePort(*READY, *READY)
+    second = threading.Thread(target=send, args=(path, port))
+    second.start()
+    time.sleep(0.3)
+    assert not port.received, "deux fiches se mélangent"
+    os.close(token)
+    second.join(10)
+    assert decode(port.received) == (pixels, True)
 
     # panne en cours d'impression
     expect_error("papier", send, path, FakePort(*READY, OK, PAPER_OUT))

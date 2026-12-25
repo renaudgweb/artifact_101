@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% import "pieces.html" as p %}
+{% block title %}Son caractère{% endblock %}
+{% block main %}
+<header class="tete">
+  <h1>Son caractère</h1>
+  {% if told %}<p role="status">{{ told|fr }}</p>{% endif %}
+  {% if wrong %}<p role="alert">{{ wrong|fr }}</p>{% endif %}
+</header>
+<form class="reglages" method="post">
+  <p class="phrase">
+    <label for="intervalle">Elle se demande toutes les</label>
+    <input id="intervalle" name="intervalle" value="{{ form.intervalle }}" inputmode="decimal" size="4" required>
+    minutes si elle a quelque chose à dire,
+    <label for="par_jour">et ne fait pas plus de</label>
+    <input id="par_jour" name="par_jour" value="{{ form.par_jour }}" inputmode="numeric" size="3" required>
+    fiches par jour.
+  </p>
+  <p class="phrase"><label for="personnalite">Avant chaque fiche, on lui dit qui elle est :</label></p>
+  <textarea id="personnalite" name="personnalite" maxlength="{{ longest }}" rows="9" required aria-describedby="limites">{{ form.personnalite }}</textarea>
+  <p id="limites">Change-lui la voix, le métier, l’humeur. Une chose ne se règle pas : elle n’écrit jamais les faits, et un passage où elle glisse un chiffre ou un nom propre est écarté. Ce qui penche reste vrai.</p>
+  <p class="gestes"><button>Retenir</button>
+  {% if own %}<button name="origine" value="1" formnovalidate>Lui rendre son caractère d’origine</button>{% endif %}</p>
+</form>
+{{ p.fact(fact) }}
+{% endblock %}

@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% import "pieces.html" as p %}
+{% block title %}Le journal{% endblock %}
+{% block main %}
+<header class="tete">
+  <h1>Le journal</h1>
+  {% if days %}
+  <p>Chaque ligne est en retrait selon son heure : ce qui arrive à minuit touche la marge, ce qui arrive le soir s’en éloigne.</p>
+  {% else %}
+  <p>Il est vide. Il commencera quand la machine s’éveillera, avec <kbd>python agent.py</kbd>, ou quand quelqu’un lui demandera une fiche.</p>
+  {% endif %}
+</header>
+{% for day, lines in days.items() %}
+<section class="jour">
+  <h2>{{ day|fr }}</h2>
+  <ol>
+  {% for line in lines %}
+    <li style="--place: {{ line.place }}"><time>{{ line.hour|fr }}</time> {{ p.line(line.voices) }}</li>
+  {% endfor %}
+  </ol>
+  {{ p.fact(seeds[loop.index0]) }}
+</section>
+{% endfor %}
+{% if older %}<footer class="bout"><p><a href="{{ url_for('journal', avant=older) }}">Remonter plus loin</a></p></footer>{% endif %}
+{% endblock %}

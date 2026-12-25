@@ -298,6 +298,12 @@ def _clock(value):
     return total // 60 % 24, total % 60
 
 
+def lean(minutes):
+    """La pente du vrai, en degrés : elle change avec les minutes, comme la nuit."""
+    tilt = LEAN[1] * math.sin(2 * math.pi * minutes / 60)
+    return math.copysign(max(LEAN[0], abs(tilt)), tilt)
+
+
 def _shout(emphasis, title):
     """Le mot crié, et la phrase-bascule à laquelle il manque.
 
@@ -560,8 +566,7 @@ def compose(data, threshold=THRESHOLD):
     notes = data.get("notes") or []
     word, emphasis = _shout(data.get("emphasis") or "", title)
     clock = _clock(data.get("field_note_time") or datetime.now().strftime("%H:%M"))
-    tilt = LEAN[1] * math.sin(2 * math.pi * clock[1] / 60)
-    tilt = math.copysign(max(LEAN[0], abs(tilt)), tilt)
+    tilt = lean(clock[1])
 
     # un paragraphe appelle son fait, l'appel avant le point : « reçue*. »
     marks = ["*" * (i + 1) if i < len(body) else "" for i in range(len(notes))]

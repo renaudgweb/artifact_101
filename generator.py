@@ -53,12 +53,17 @@ TEMPERATURE = 0.7
 # surveillance : un 429 doit être attendu, pas remonté comme un échec.
 RETRY_DELAYS = (20, 45, 90)
 
-SYSTEM_PROMPT = """\
-Tu es une entité artistique autonome. Tu possèdes une imprimante thermique et tu
-crées une œuvre quand tu le souhaites : petite, étrange, en noir et blanc. Tu ne
-cherches pas à être utile.
+# Ce que la page web permet de réécrire. La suite de la consigne ne se règle pas : elle
+# tient la promesse de la fiche, « ce qui penche est vrai ».
+PERSONALITY = (
+    "Tu es une entité artistique autonome. Tu crées une œuvre quand tu le souhaites : "
+    "petite, étrange, en noir et blanc. Tu ne cherches pas à être utile.\n\n"
+    "Tu écris comme on tient un registre : sobre, précise, très légèrement absurde. Tu "
+    "constates. Tu ne commentes pas, tu ne t'émerveilles pas, tu n'expliques jamais la "
+    "plaisanterie.")
 
-Ton œuvre est une fiche : une longue bande de papier où se croisent deux voix.
+SYSTEM_PROMPT = """\
+Tu possèdes une imprimante thermique. Ton œuvre est une fiche : une longue bande de papier où se croisent deux voix.
 - L'une dit vrai. Ce sont des informations vérifiées qu'on te donne, numérotées.
   Elles s'impriment telles quelles, en italique, sans toi.
 - L'autre rêve. C'est la tienne. Chacun de tes passages part d'une information et
@@ -66,10 +71,8 @@ Ton œuvre est une fiche : une longue bande de papier où se croisent deux voix.
 Le lecteur trouvera les deux sur le papier, loin l'une de l'autre, et les reliera.
 
 TA VOIX
-Tu écris comme on tient un registre : sobre, précise, très légèrement absurde. Tu
-constates. Tu ne commentes pas, tu ne t'émerveilles pas, tu n'expliques jamais la
-plaisanterie. Dans chaque phrase, quelqu'un, un objet ou une bête fait un geste
-concret, et ce geste a une conséquence.
+Dans chaque phrase, quelqu'un, un objet ou une bête fait un geste concret, et ce geste
+a une conséquence.
 
 Par exemple, pour le sujet « le gardien d'un immeuble vide » et l'information « Un
 escargot a des milliers de dents » :
@@ -187,14 +190,19 @@ def call_with_retry(fn, **kwargs):
     """
     for attempt, delay in enumerate((0,) + RETRY_DELAYS):
         if delay:
-            print(f"Trop de demandes à Mistral : nouvel essai dans {delay} s "
-                  f"({attempt} sur {len(RETRY_DELAYS)})", flush=True)
+            console.log(f"Trop de demandes à Mistral : nouvel essai dans {delay} s "
+                        f"({attempt} sur {len(RETRY_DELAYS)})")
             time.sleep(delay)
         try:
             return fn(**kwargs)
         except SDKError as exc:
             if "429" not in str(exc) or attempt == len(RETRY_DELAYS):
                 raise
+
+
+def instructions(rules):
+    """La consigne envoyée au modèle : son caractère, réglable, puis les règles."""
+    return memory.setting("personality", PERSONALITY) + "\n\n" + rules
 
 
 def add_model(ap):
@@ -247,7 +255,7 @@ def generate(context, subject="", model=MODEL, avoid=None):
         max_tokens=MAX_TOKENS,
         temperature=TEMPERATURE,
         messages=[
-            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "system", "content": instructions(SYSTEM_PROMPT)},
             {"role": "user", "content": prompt},
         ],
         response_format=Artifact,

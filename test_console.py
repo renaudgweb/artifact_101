@@ -17,7 +17,7 @@ import console
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 COMMANDS = ("agent", "calibration", "decider", "facts", "generator", "make_card", "memory",
-            "senses")
+            "senses", "web")
 ENGLISH = re.compile(r"\b(usage:|error|the|show|help|default|invalid|expected|argument|file"
                      r"|print|output|device|language|model|Traceback|not|found)\b", re.I)
 
@@ -38,6 +38,7 @@ def main():
               (2, "option inconnue : --plier", "make_card", "--plier"),
               (2, "-d/--port : il manque une valeur", "agent", "-d"),
               (2, "valeur incorrecte : dix", "agent", "-i", "dix"),
+              (1, "déjà prise, ou mal écrite", "web", "-a", "ici"),
               (2, "--s peut désigner --sortie, --seuil", "make_card", "--s", "x"),
               (2, "ne prend pas de valeur : 3", "make_card", "--imprimer=3"),
               (1, "fichier introuvable, absent.json", "make_card", "--oublier", "absent.json"),

@@ -1,12 +1,13 @@
 """
-Ce que les commandes disent à la personne qui les lance : l'aide et les pannes, en
-français. argparse et Python ne les connaissent qu'en anglais.
+Ce que les commandes disent à la personne qui les lance : l'aide, les pannes et ce
+qui se passe, en français. argparse et Python ne parlent qu'anglais.
 """
 import argparse
 import os
 import sys
 import traceback
 import urllib.error
+from datetime import datetime
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -27,6 +28,20 @@ argparse._ = lambda text: FRENCH.get(text, text)
 
 ANSWERS = {401: "clé refusée", 403: "accès refusé", 404: "introuvable",
            429: "trop de demandes"}
+
+
+# où garder ce qui se passe : la machine et sa page y mettent `memory.note`
+keep = None
+
+
+def log(message):
+    """Dit ce qui se passe, à l'heure qu'il est, et le garde s'il y a un journal."""
+    print(f"[{datetime.now():%H:%M:%S}] {message}", flush=True)
+    if keep:
+        try:
+            keep(str(message))
+        except Exception as exc:         # un journal en panne n'arrête personne
+            print(f"journal : {why(exc)}", flush=True)
 
 
 def parser(doc):

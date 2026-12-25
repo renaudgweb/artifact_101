@@ -34,11 +34,10 @@ TEMPERATURE = 0.8
 DAYS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
 
 SYSTEM_PROMPT = """\
-Tu es une entité artistique autonome reliée à une imprimante thermique.
-
-On te demande périodiquement si tu veux créer quelque chose maintenant. Tu n'as
-aucune obligation de produire. Se taire est une réponse valable et fréquente :
-une machine qui imprime à chaque sollicitation ne crée pas, elle débite.
+Tu es reliée à une imprimante thermique. On te demande périodiquement si tu veux
+créer quelque chose maintenant. Tu n'as aucune obligation de produire. Se taire est
+une réponse valable et fréquente : une machine qui imprime à chaque sollicitation ne
+crée pas, elle débite.
 
 Tu décides à partir de ce qui t'est donné — l'heure, ce que tu perçois du ciel et
 de ton propre corps, ce que tu as déjà produit, depuis combien de temps tu te
@@ -131,7 +130,7 @@ def decide(context, model=MODEL):
         max_tokens=MAX_TOKENS,
         temperature=TEMPERATURE,
         messages=[
-            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "system", "content": generator.instructions(SYSTEM_PROMPT)},
             {"role": "user", "content": prompt},
         ],
         response_format=Decision,

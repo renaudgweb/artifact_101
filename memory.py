@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """
-La mémoire de la machine : toutes ses fiches, dans une base SQLite.
+La mémoire de la machine : ses fiches, son journal et ses réglages, dans une base
+SQLite.
 
-Deux rôles :
+Trois rôles :
   - garder l'historique (fiche complète, image archivée, imprimée ou non) ;
   - rappeler à la machine ce qu'elle a déjà fait, pour qu'elle cesse de tourner
-    autour des mêmes images.
+    autour des mêmes images ;
+  - relier la machine (`agent.py`) et sa page (`web.py`), qui tournent séparément.
 
 Le contenu entier de chaque fiche est conservé : le rendu peut changer, la trace de
 ce qui a été créé reste.
@@ -37,6 +39,8 @@ CREATE TABLE IF NOT EXISTS artworks (
     printed    INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_artworks_created ON artworks(created_at DESC);
+CREATE TABLE IF NOT EXISTS journal (at TEXT NOT NULL, line TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
 
@@ -98,13 +102,62 @@ def mark_printed(artifact_id):
     conn.close()
 
 
-def recent(limit=10):
+def recent(limit=10, before=None):
+    """Les dernières fiches, ou les dernières avant la fiche nº `before`."""
     conn = connect()
     rows = conn.execute(
-        "SELECT * FROM artworks ORDER BY id DESC LIMIT ?", (limit,)
+        "SELECT * FROM artworks WHERE id < ? ORDER BY id DESC LIMIT ?",
+        (before or 1 << 62, limit)
     ).fetchall()
     conn.close()
     return rows
+
+
+def card(artifact_id):
+    """Une fiche, ou None."""
+    conn = connect()
+    row = conn.execute("SELECT * FROM artworks WHERE id = ?", (artifact_id,)).fetchone()
+    conn.close()
+    return row
+
+
+def note(line):
+    """Ajoute une ligne au journal."""
+    # ponytail: jamais purgé, 4 Mo par an à un cycle par demi-heure
+    conn = connect()
+    with conn:
+        conn.execute("INSERT INTO journal VALUES (?, ?)",
+                     (datetime.now().isoformat(timespec="seconds"), line))
+    conn.close()
+
+
+def journal(limit, since="", before="~"):
+    """Les dernières lignes du journal entre deux dates, la plus récente d'abord."""
+    conn = connect()
+    rows = conn.execute(
+        "SELECT at, line FROM journal WHERE at >= ? AND at < ?"
+        " ORDER BY rowid DESC LIMIT ?", (since, before, limit)).fetchall()
+    conn.close()
+    return rows
+
+
+def setting(name, default):
+    """Un réglage, du même type que sa valeur d'origine `default`."""
+    conn = connect()
+    row = conn.execute("SELECT value FROM settings WHERE name = ?", (name,)).fetchone()
+    conn.close()
+    return type(default)(row["value"]) if row else default
+
+
+def adjust(**values):
+    """Retient des réglages. None rend à un réglage sa valeur d'origine."""
+    conn = connect()
+    with conn:
+        for name, value in values.items():
+            conn.execute("DELETE FROM settings WHERE name = ?", (name,))
+            if value is not None:
+                conn.execute("INSERT INTO settings VALUES (?, ?)", (name, str(value)))
+    conn.close()
 
 
 def recent_summaries(limit=12):

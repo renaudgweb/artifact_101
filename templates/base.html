@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="fr" class="{{ 'soir' if dusk else 'matin' }}{{ ' tard' if level > 0.5 }}" style="--niveau: {{ level }}; --pente: {{ tilt }}deg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Le rouleau{% endblock %}, la machine à artefacts</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='page.css') }}">
+<script src="{{ url_for('static', filename='page.js') }}" defer></script>
+{% block head %}{% endblock %}
+</head>
+<body data-pause="{% block pause %}30{% endblock %}">
+<a class="saut" href="#contenu">Aller au contenu</a>
+<nav aria-label="Les pages">
+{% for name, label in (('roll', 'Le rouleau'), ('journal', 'Le journal'), ('character', 'Son caractère')) %}
+  <a href="{{ url_for(name) }}"{% if request.endpoint == name %} aria-current="page"{% endif %}>{{ label }}</a>
+{% endfor %}
+</nav>
+<main id="contenu">
+{% block main %}{% endblock %}
+</main>
+<div class="nuit" aria-hidden="true"></div>
+</body>
+</html>

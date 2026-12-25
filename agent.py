@@ -8,12 +8,18 @@ fois suivante.
 
     python agent.py --une-fois --sans-imprimer    # un cycle, pour voir
     python agent.py                               # toutes les 30 minutes
-    python agent.py -i 5 --par-jour 4
+    python agent.py -i 5 --par-jour 4             # retenu pour les prochaines fois
+
+L'intervalle et le nombre de fiches se règlent aussi pendant qu'elle tourne, depuis sa
+page (`web.py`).
 
 Une panne ne l'arrête jamais, car elle tournera seule sur un Raspberry Pi : réseau
 coupé, quota dépassé, imprimante endormie, elle le note et attend le cycle suivant.
 """
-import datetime
+import fcntl
+import os
+import sys
+import tempfile
 import time
 
 import console
@@ -22,22 +28,50 @@ import field_note
 import generator
 import memory
 import printer
+from console import log
 
-DEFAULT_INTERVAL_MIN = 30
-DEFAULT_MAX_PER_DAY = 12
-CARD_PATH = "artifact_card.png"
+_HERE = os.path.dirname(os.path.abspath(__file__))
+INTERVAL, PER_DAY = 30.0, 12         # tant que personne n'a réglé autre chose
 
 
-def log(message):
-    stamp = datetime.datetime.now().strftime("%H:%M:%S")
-    print(f"[{stamp}] {message}", flush=True)
+def interval():
+    """Minutes entre deux cycles, une au moins."""
+    return max(1.0, memory.setting("interval", INTERVAL))
+
+
+def per_day():
+    """Nombre de fiches à ne pas dépasser en un jour."""
+    return memory.setting("per_day", PER_DAY)
+
+
+def create(context, subject="", model=generator.MODEL):
+    """Écrit une fiche, la compose et la garde. Renvoie son numéro."""
+    card = generator.generate(context, subject=subject, model=model,
+                              avoid=memory.recent_summaries())
+    with tempfile.TemporaryDirectory() as folder:
+        path = field_note.render_card(card, os.path.join(folder, "card.png"))
+        artifact_id, _ = memory.save(card, image_path=path)
+    log(f"« {card['title']} », fiche nº {artifact_id}")
+    return artifact_id
+
+
+def print_card(artifact_id, port, baud):
+    """Imprime une fiche gardée en mémoire. Lève RuntimeError si elle n'est pas sortie."""
+    row = memory.card(artifact_id)
+    log(f"imprime la fiche nº {artifact_id}, « {row['title']} »")
+    try:
+        printer.print_image(os.path.join(_HERE, row["image_path"]), device=port, baud=baud)
+    except printer.ErreurImprimante as exc:
+        raise RuntimeError(f"impression échouée, fiche conservée : {exc}") from exc
+    memory.mark_printed(artifact_id)
+    log("imprimée")
 
 
 def run_once(args):
     """Un cycle complet. Renvoie True si une fiche a été créée."""
-    today = memory.activity()["today"]
-    if today >= args.par_jour:
-        log(f"plafond du jour atteint : {today} sur {args.par_jour}")
+    today, limit = memory.activity()["today"], per_day()
+    if today >= limit:
+        log(f"plafond du jour atteint : {today} sur {limit}")
         return False
 
     context = decider.gather_context()
@@ -48,58 +82,87 @@ def run_once(args):
 
     log(f"crée : {decision.concept}")
 
-    card = generator.generate(
-        context,
-        subject=decision.concept,
-        model=args.mistral,
-        avoid=memory.recent_summaries(),
-    )
-    path = field_note.render_card(card, CARD_PATH)
-    artifact_id, archived = memory.save(card, image_path=path)
-    log(f"« {card['title']} », fiche nº {artifact_id}, {archived}")
+    artifact_id = create(context, decision.concept, args.mistral)
 
     if args.sans_imprimer:
         log("rien n'est imprimé, comme demandé")
         return True
 
     try:
-        printer.print_image(path, device=args.port, baud=args.vitesse)
-        memory.mark_printed(artifact_id)
-        log("imprimée")
-    except printer.ErreurImprimante as exc:
+        print_card(artifact_id, args.port, args.vitesse)
+    except RuntimeError as exc:
         # la fiche existe déjà en mémoire, marquée non imprimée : elle pourra
         # être ressortie plus tard sans être régénérée
-        log(f"impression échouée, fiche conservée : {exc}")
+        log(exc)
     return True
+
+
+def rest():
+    """Attend le cycle suivant. L'intervalle est relu sans cesse : un réglage fait depuis
+    la page vaut tout de suite, sans attendre la fin de l'ancien."""
+    began = time.monotonic()
+    memory.adjust(resting_since=time.time())
+    while time.monotonic() - began < interval() * 60:
+        time.sleep(5)
+
+
+def _claim():
+    """Prend le jeton de la machine, le dossier du projet. None s'il est déjà pris."""
+    token = os.open(_HERE, os.O_RDONLY)
+    try:
+        fcntl.flock(token, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return token
+    except BlockingIOError:
+        os.close(token)
+        return None
+
+
+def awake():
+    """Vrai si une machine tourne en ce moment, dans ce programme ou un autre."""
+    token = _claim()
+    if token is not None:
+        os.close(token)
+    return token is None
 
 
 def main():
     ap = console.parser(__doc__)
-    ap.add_argument("-i", "--intervalle", type=float,
-                    default=DEFAULT_INTERVAL_MIN, metavar="MINUTES",
-                    help="attente entre deux cycles (d'ordinaire %(default)s)")
+    ap.add_argument("-i", "--intervalle", type=float, metavar="MINUTES",
+                    help=f"attente entre deux cycles (à l'origine {INTERVAL:g})")
     ap.add_argument("--une-fois", action="store_true", help="un seul cycle")
     ap.add_argument("--sans-imprimer", action="store_true",
                     help="tout faire, sauf imprimer")
-    ap.add_argument("--par-jour", type=int, default=DEFAULT_MAX_PER_DAY, metavar="FICHES",
-                    help="nombre de fiches à ne pas dépasser (d'ordinaire %(default)s)")
+    ap.add_argument("--par-jour", type=int, metavar="FICHES",
+                    help=f"nombre de fiches à ne pas dépasser (à l'origine {PER_DAY})")
     generator.add_model(ap)
     printer.add_port(ap)
     args = ap.parse_args()
+
+    for name, value in (("interval", args.intervalle), ("per_day", args.par_jour)):
+        if value is not None:
+            memory.adjust(**{name: value})
+    console.keep = memory.note
 
     if args.une_fois:
         run_once(args)
         return
 
-    log(f"éveillée : un cycle toutes les {args.intervalle:g} min, "
-        f"{args.par_jour} fiches par jour au plus")
+    if _claim() is None:
+        sys.exit("Une machine tourne déjà.")
+    minutes = f"{interval():g}".replace(".", ",")
+    log(f"éveillée : un cycle toutes les {minutes} min, {per_day()} fiches par jour au plus")
+    memory.adjust(resting_since=None)
     while True:
         try:
             run_once(args)
         except Exception as exc:
             # une panne passagère ne doit pas arrêter la machine
             log(f"cycle en erreur : {console.report(exc)}")
-        time.sleep(args.intervalle * 60)
+        try:
+            rest()
+        except Exception as exc:
+            log(f"repos écourté : {console.report(exc)}")
+            time.sleep(60)
 
 
 if __name__ == "__main__":
