@@ -112,13 +112,50 @@ La page suit la règle des fiches, avec une loi de plus : ce qui est souligné o
 y tombe et s'y retire à l'heure qu'il est.
 
 La page et la machine sont deux programmes : pour que la machine décide seule, lancer
-aussi `python -m machine.agent`. Ses options `-i` et `--par-jour` sont retenues d'une fois sur
-l'autre et s'affichent sur la page.
+aussi `python -m machine.agent`, ou l'installer à demeure (partie 6). Ses options `-i` et
+`--par-jour` sont retenues d'une fois sur l'autre et s'affichent sur la page.
 
 **Pas de mot de passe** : qui ouvre la page peut imprimer et changer les réglages. Elle
 refuse les visites venues d'un autre site, mais ne doit jamais être ouverte sur Internet.
 
-## 6. D'où vient ce qui penche
+## 6. La laisser vivre seule
+
+Sur le Raspberry Pi, un service éveille la machine au démarrage et la relance une minute
+après un arrêt imprévu. À installer depuis la racine du projet, une fois l'imprimante et le
+fichier `.env` vérifiés :
+
+```bash
+sed "s|RACINE|$PWD|; s|QUI|$USER|" machine/machine.service | sudo tee /etc/systemd/system/machine.service
+sudo systemctl enable --now machine
+```
+
+Sa page a son propre service, facultatif et indépendant : l'une peut s'arrêter sans l'autre.
+
+```bash
+sed "s|RACINE|$PWD|; s|QUI|$USER|" machine/machine-web.service | sudo tee /etc/systemd/system/machine-web.service
+sudo systemctl enable --now machine-web
+```
+
+Elle s'ouvre alors à toute la maison, à l'adresse `http://<nom du Raspberry Pi>.local:8000`.
+
+| Commande | Effet |
+|---|---|
+| `journalctl -u machine -f` | suivre ce qu'elle fait ; Ctrl-C pour cesser de regarder, elle continue |
+| `sudo systemctl restart machine` | la relancer, après une mise à jour du programme ou du `.env` |
+| `sudo systemctl stop machine` | l'arrêter jusqu'au prochain démarrage du Raspberry Pi |
+| `sudo systemctl disable --now machine` | l'arrêter pour de bon |
+
+Pour la page, les mêmes commandes avec `machine-web`.
+
+Au démarrage, la machine attend que le Raspberry Pi ait reçu l'heure du réseau, pour ne pas
+imprimer une fausse date. `timedatectl` dit s'il est à l'heure et dans le bon fuseau ; sinon,
+`sudo timedatectl set-timezone Europe/Berlin`.
+
+Pour un autre port série, ajouter `-d` et son chemin à la fin de la ligne `ExecStart`, avec
+`sudo systemctl edit --full machine`, puis relancer. La page imprime aussi : faire de même
+avec `machine-web`.
+
+## 7. D'où vient ce qui penche
 
 Le modèle n'écrit jamais un fait. On lui en propose une quinzaine, il choisit par numéro
 ceux dont il part, et le programme les imprime tels quels. Un passage où il glisse un
@@ -149,7 +186,7 @@ mot géant. Mistral reçoit les relevés et les titres des fiches passées. La p
 est pas, mais les heures du soleil la laissent deviner. Elles s'impriment aussi sur la
 fiche et s'affichent sur la page : y penser avant d'en publier une image.
 
-## 7. Si rien ne sort
+## 8. Si rien ne sort
 
 | Message | À vérifier |
 |---|---|
@@ -158,7 +195,8 @@ fiche et s'affichent sur la page : y penser avant d'en publier une image.
 | `Capot ouvert`, `Plus de papier` | refermer le capot, changer le rouleau |
 | `L'imprimante signale une erreur` | voyant ERROR : éteindre puis rallumer l'imprimante |
 | `L'imprimante reste occupée` | papier ou capot pendant l'impression ; l'envoi attend 2 minutes avant d'abandonner |
-| `l'adresse … est déjà prise` | la page est déjà ouverte ailleurs ; en choisir une autre (`-a 127.0.0.1:8001`) |
+| `l'adresse … est déjà prise` | la page est déjà ouverte ailleurs, peut-être par son service ; en choisir une autre (`-a 127.0.0.1:8001`) |
+| `Une machine tourne déjà` | le service est en marche ; `sudo systemctl stop machine` avant de la lancer à la main |
 | `No module named 'machine'` | commande lancée hors de la racine du projet |
 | `le serveur a répondu 401` ou `403` | clé Mistral fausse, ou modèle absent de l'abonnement (`-m`) |
 
@@ -185,6 +223,8 @@ machine/           le programme
   field_note.py      composer l'image, avec illustration.py et fonts/
   printer.py         l'envoyer à l'imprimante
   console.py         l'aide et les pannes, en français
+  machine.service    son éveil au démarrage du Raspberry Pi
+  machine-web.service   l'ouverture de sa page, de même
 tests/             les contrôles
 TM_88/tm88.py      le pilote de l'imprimante
 sample_artifact.json   la fiche d'exemple

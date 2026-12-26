@@ -1,0 +1,20 @@
+# La machine, éveillée au démarrage du Raspberry Pi et relancée si elle s'arrête.
+# À installer avec la commande du README (partie 6), qui remplace les mots en capitales
+# par le dossier du projet et le nom d'utilisateur.
+
+[Unit]
+Description=Machine à artefacts
+# La plupart des Raspberry Pi perdent l'heure quand on les éteint. On attend donc celle du
+# réseau : l'heure et la date s'impriment sur les fiches comme des faits.
+Wants=systemd-time-wait-sync.service
+After=time-sync.target
+
+[Service]
+User=QUI
+WorkingDirectory=RACINE
+ExecStart="RACINE/venv/bin/python" -m machine.agent
+Restart=always
+RestartSec=60
+
+[Install]
+WantedBy=multi-user.target

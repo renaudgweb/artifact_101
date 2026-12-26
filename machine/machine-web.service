@@ -1,0 +1,21 @@
+# La page de la machine, ouverte au démarrage du Raspberry Pi, à côté de `machine.service`.
+# À installer avec la commande du README (partie 6), qui remplace les mots en capitales
+# par le dossier du projet et le nom d'utilisateur.
+
+[Unit]
+Description=Page de la machine à artefacts
+# on lui demande aussi des fiches : comme la machine, elle attend l'heure du réseau
+Wants=systemd-time-wait-sync.service
+After=time-sync.target
+
+[Service]
+User=QUI
+WorkingDirectory=RACINE
+# Ouverte à toute la maison, sans mot de passe : jamais sur Internet. Pour la réserver au
+# Raspberry Pi lui-même, retirer `-a 0.0.0.0:8000`.
+ExecStart="RACINE/venv/bin/python" -m machine.web -a 0.0.0.0:8000
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
