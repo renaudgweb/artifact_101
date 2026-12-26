@@ -143,9 +143,17 @@ Elle s'ouvre alors à toute la maison, à l'adresse `http://<nom du Raspberry Pi
 | `journalctl -u machine -f` | suivre ce qu'elle fait ; Ctrl-C pour cesser de regarder, elle continue |
 | `sudo systemctl restart machine` | la relancer, après une mise à jour du programme ou du `.env` |
 | `sudo systemctl stop machine` | l'arrêter jusqu'au prochain démarrage du Raspberry Pi |
-| `sudo systemctl disable --now machine` | l'arrêter pour de bon |
 
 Pour la page, les mêmes commandes avec `machine-web`.
+
+Une fois installés, les services s'activent et se désactivent ensemble, ou un seul à la fois
+en ne gardant que son nom :
+
+```bash
+sudo systemctl enable --now machine machine-web     # activer : tout de suite, puis à chaque démarrage
+sudo systemctl disable --now machine machine-web    # désactiver : arrêt, et plus rien au démarrage
+systemctl is-enabled machine machine-web            # enabled : activé ; disabled : désactivé
+```
 
 Au démarrage, la machine attend que le Raspberry Pi ait reçu l'heure du réseau, pour ne pas
 imprimer une fausse date. `timedatectl` dit s'il est à l'heure et dans le bon fuseau ; sinon,
