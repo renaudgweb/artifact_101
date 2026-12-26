@@ -7,7 +7,7 @@
   {% if days %}
   <p>Chaque ligne est en retrait selon son heure : ce qui arrive à minuit touche la marge, ce qui arrive le soir s’en éloigne.</p>
   {% else %}
-  <p>Il est vide. Il commencera quand la machine s’éveillera, avec <kbd>python agent.py</kbd>, ou quand quelqu’un lui demandera une fiche.</p>
+  <p>Il est vide. Il commencera quand la machine s’éveillera, avec <kbd>python -m machine.agent</kbd>, ou quand quelqu’un lui demandera une fiche.</p>
   {% endif %}
 </header>
 {% for day, lines in days.items() %}

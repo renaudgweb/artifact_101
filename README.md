@@ -18,7 +18,7 @@ sudo apt install fonts-dejavu-core fonts-dejavu-extra
 sudo usermod -aG dialout $USER     # accès au port série, puis se reconnecter
 ```
 
-Les polices des fiches sont dans `fonts/` ; DejaVu ne sert qu'aux symboles (∅ ∑ ↺).
+Les polices des fiches sont dans `machine/fonts/` ; DejaVu ne sert qu'aux symboles (∅ ∑ ↺).
 
 Les commandes qui interrogent Mistral lisent leurs réglages dans un fichier `.env` à la
 racine, un par ligne :
@@ -47,24 +47,26 @@ port peut changer d'un démarrage à l'autre : le chemin donné par
 ## 3. Imprimer une première fiche
 
 ```bash
-python make_card.py --oublier --imprimer
+python -m machine.make_card --oublier --imprimer
 ```
 
 Une fiche mesure environ 35 cm et sort en 45 secondes à 38400 bauds.
 
 ## 4. Utiliser le projet
 
+Toutes les commandes se lancent depuis la racine du projet, environnement activé.
+
 | Commande | Effet |
 |---|---|
-| `python make_card.py ma_fiche.json --imprimer` | compose et imprime une fiche écrite à la main |
-| `python make_card.py --inventer --imprimer` | demande une fiche à Mistral, puis l'imprime |
-| `python agent.py` | la machine livrée à elle-même : un cycle toutes les 30 minutes |
-| `python agent.py --une-fois --sans-imprimer` | un seul cycle, pour voir |
-| `python web.py` | sa page : le rouleau, le journal, le caractère |
-| `python memory.py` | les dernières fiches ; `--bilan` les compte |
-| `python senses.py` | ce que la machine perçoit en ce moment |
-| `python facts.py` | ce qu'elle pourrait affirmer en ce moment |
-| `python calibration.py --imprimer` | mire : densités, traits, corps de texte |
+| `python -m machine.make_card ma_fiche.json --imprimer` | compose et imprime une fiche écrite à la main |
+| `python -m machine.make_card --inventer --imprimer` | demande une fiche à Mistral, puis l'imprime |
+| `python -m machine.agent` | la machine livrée à elle-même : un cycle toutes les 30 minutes |
+| `python -m machine.agent --une-fois --sans-imprimer` | un seul cycle, pour voir |
+| `python -m machine.web` | sa page : le rouleau, le journal, le caractère |
+| `python -m machine.memory` | les dernières fiches ; `--bilan` les compte |
+| `python -m machine.senses` | ce que la machine perçoit en ce moment |
+| `python -m machine.facts` | ce qu'elle pourrait affirmer en ce moment |
+| `python -m machine.calibration --imprimer` | mire : densités, traits, corps de texte |
 
 Chaque commande s'explique avec `--aide`. Celles qui impriment acceptent `-d/--port` et
 `-b/--vitesse`. `make_card.py --seuil` règle la graisse des lettres, `--oublier` laisse
@@ -73,11 +75,11 @@ la mémoire de la machine intacte.
 Les contrôles se lancent sans imprimante, sans réseau et sans Mistral :
 
 ```bash
-for controle in test_*.py; do python "$controle"; done
+for controle in tests/test_*.py; do python -m "tests.$(basename "$controle" .py)"; done
 ```
 
 Dans une fiche écrite à la main, ces champs commandent le dessin (la liste complète est
-en tête de `field_note.py`) :
+en tête de `machine/field_note.py`) :
 
 | Champ | Effet |
 |---|---|
@@ -89,14 +91,14 @@ en tête de `field_note.py`) :
 ## 5. Ouvrir sa page
 
 ```bash
-python web.py
+python -m machine.web
 ```
 
 La page s'ouvre à l'adresse http://127.0.0.1:8000, sur cet ordinateur seulement. Pour la
 voir depuis un téléphone ou un autre ordinateur de la maison :
 
 ```bash
-python web.py -a 0.0.0.0:8000
+python -m machine.web -a 0.0.0.0:8000
 ```
 
 - **Le rouleau** : toutes les fiches, couchées pour que leur mot se lise. Le blanc qui les
@@ -104,13 +106,13 @@ python web.py -a 0.0.0.0:8000
   ou non ; chaque fiche a sa page, où on l'imprime.
 - **Le journal** : ce qui s'est passé, et pourquoi elle s'est tue.
 - **Son caractère** : qui elle est, à quel rythme elle réfléchit, combien de fiches elle
-  fait par jour. Un réglage vaut tout de suite, sans relancer `agent.py`.
+  fait par jour. Un réglage vaut tout de suite, sans relancer la machine.
 
 La page suit la règle des fiches, avec une loi de plus : ce qui est souligné obéit. La nuit
 y tombe et s'y retire à l'heure qu'il est.
 
 La page et la machine sont deux programmes : pour que la machine décide seule, lancer
-aussi `python agent.py`. Ses options `-i` et `--par-jour` sont retenues d'une fois sur
+aussi `python -m machine.agent`. Ses options `-i` et `--par-jour` sont retenues d'une fois sur
 l'autre et s'affichent sur la page.
 
 **Pas de mot de passe** : qui ouvre la page peut imprimer et changer les réglages. Elle
@@ -124,18 +126,18 @@ chiffre ou un nom propre est écarté.
 
 | Information | Source |
 |---|---|
-| des faits et des citations vérifiés un par un | `facts.json`, avec l'adresse de chaque source |
+| des faits et des citations vérifiés un par un | `machine/facts.json`, avec l'adresse de chaque source |
 | un événement du même jour, une autre année ; le jour républicain | [Wikipédia](https://fr.wikipedia.org/) ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.fr)) |
 | l'origine du mot géant | [Wiktionnaire](https://fr.wiktionary.org/) (CC BY-SA 4.0) |
 | temps, température, vent, pression, lever et coucher du soleil | [Open-Meteo](https://open-meteo.com/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.fr)), gratuit et sans clé pour un usage non commercial |
 | phase de la lune, heure décimale, longueur du papier | calculées par la machine |
 | sa température, depuis quand elle est allumée | Linux |
 
-**Ajouter un fait** : une entrée de plus dans `facts.json`, 140 caractères au plus, avec
-sa source et l'adresse où la vérifier. `python test_facts.py` contrôle la forme ; la
+**Ajouter un fait** : une entrée de plus dans `machine/facts.json`, 140 caractères au plus, avec
+sa source et l'adresse où la vérifier. `python -m tests.test_facts` contrôle la forme ; la
 vérité, elle, se vérifie à la main.
 
-**Brancher un capteur** (lumière, bruit, présence) : écrire dans `senses.py` une fonction
+**Brancher un capteur** (lumière, bruit, présence) : écrire dans `machine/senses.py` une fonction
 qui renvoie `{nom: valeur}` et l'ajouter à `SENSES`. La machine en tiendra compte pour
 décider ; pour que la fiche le cite, lui donner une phrase dans `facts.measured()`.
 
@@ -157,6 +159,7 @@ fiche et s'affichent sur la page : y penser avant d'en publier une image.
 | `L'imprimante signale une erreur` | voyant ERROR : éteindre puis rallumer l'imprimante |
 | `L'imprimante reste occupée` | papier ou capot pendant l'impression ; l'envoi attend 2 minutes avant d'abandonner |
 | `l'adresse … est déjà prise` | la page est déjà ouverte ailleurs ; en choisir une autre (`-a 127.0.0.1:8001`) |
+| `No module named 'machine'` | commande lancée hors de la racine du projet |
 | `le serveur a répondu 401` ou `403` | clé Mistral fausse, ou modèle absent de l'abonnement (`-m`) |
 
 Une fiche qui n'a pas pu sortir reste en mémoire, marquée « non imprimée ». Après une
@@ -166,7 +169,30 @@ avant de commencer.
 Deux impressions lancées en même temps ne se mélangent pas : la seconde attend son tour.
 Seul `TM_88/tm88.py`, utilisé directement, ne connaît pas cette file d'attente.
 
+## Où se trouve quoi
+
+```
+machine/           le programme
+  agent.py           la boucle autonome
+  web.py             sa page, avec templates/ et static/
+  make_card.py       composer et imprimer une fiche
+  calibration.py     la mire
+  decider.py         décider de créer
+  generator.py       écrire les rêves
+  facts.py           rassembler les faits, dont facts.json
+  senses.py          percevoir le ciel, la lune, son corps
+  memory.py          retenir les fiches, le journal, les réglages
+  field_note.py      composer l'image, avec illustration.py et fonts/
+  printer.py         l'envoyer à l'imprimante
+  console.py         l'aide et les pannes, en français
+tests/             les contrôles
+TM_88/tm88.py      le pilote de l'imprimante
+sample_artifact.json   la fiche d'exemple
+```
+
+La machine crée à côté, hors de git : `artifacts.db` (sa mémoire) et `art/` (ses images).
+
 ## Licence
 
-Code sous licence MIT (`LICENSE`). Les polices Noto de `fonts/` restent sous licence
-SIL OFL 1.1 (`fonts/OFL.txt`).
+Code sous licence MIT (`LICENSE`). Les polices Noto de `machine/fonts/` restent sous licence
+SIL OFL 1.1 (`machine/fonts/OFL.txt`).

@@ -2,17 +2,14 @@
 """
 Compose une fiche et l'imprime au besoin.
 
-    python make_card.py --oublier              # la fiche d'exemple, pour voir
-    python make_card.py ma_fiche.json -s ma_fiche.png
-    python make_card.py --inventer --imprimer  # demande une fiche à Mistral
+    python -m machine.make_card --oublier              # la fiche d'exemple, pour voir
+    python -m machine.make_card ma_fiche.json -s ma_fiche.png
+    python -m machine.make_card --inventer --imprimer  # demande une fiche à Mistral
 """
 import json
 import sys
 
-import console
-import field_note
-import memory
-import printer
+from machine import console, field_note, memory, printer
 
 DEFAULT_JSON = "sample_artifact.json"
 
@@ -36,8 +33,7 @@ def main():
     args = ap.parse_args()
 
     if args.inventer:
-        import decider
-        import generator
+        from machine import decider, generator
         data = generator.generate(
             decider.gather_context(),
             avoid=None if args.oublier else memory.recent_summaries())

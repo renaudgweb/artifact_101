@@ -12,8 +12,8 @@ Trois rôles :
 Le contenu entier de chaque fiche est conservé : le rendu peut changer, la trace de
 ce qui a été créé reste.
 
-    python memory.py            # les dernières fiches
-    python memory.py --bilan
+    python -m machine.memory            # les dernières fiches
+    python -m machine.memory --bilan
 """
 import json
 import os
@@ -22,11 +22,10 @@ import sqlite3
 import unicodedata
 from datetime import datetime
 
-import console
+from machine import ROOT, console
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.path.join(_HERE, "artifacts.db")
-ART_DIR = os.path.join(_HERE, "art")
+DB_PATH = os.path.join(ROOT, "artifacts.db")
+ART_DIR = os.path.join(ROOT, "art")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS artworks (
@@ -91,7 +90,7 @@ def archive_image(src, artifact_id, title):
     dest = os.path.join(ART_DIR, f"{artifact_id:04d}_{_slug(title)}.png")
     with open(src, "rb") as fh_in, open(dest, "wb") as fh_out:
         fh_out.write(fh_in.read())
-    return os.path.relpath(dest, _HERE)
+    return os.path.relpath(dest, ROOT)
 
 
 def mark_printed(artifact_id):

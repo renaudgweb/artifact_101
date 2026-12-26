@@ -11,7 +11,7 @@
       {% if busy %}<a href="{{ url_for('waiting') }}">La regarder faire</a>
       {% elif state == 'resting' %}Elle se demandera vers {{ due|fr }} si elle a quelque chose à dire.
       {% elif state == 'thinking' %}Elle se demande en ce moment si elle a quelque chose à dire.
-      {% else %}Personne ne l’a réveillée. Pour qu’elle décide seule, lancer <kbd>python agent.py</kbd> dans un terminal.
+      {% else %}Personne ne l’a réveillée. Pour qu’elle décide seule, lancer <kbd>python -m machine.agent</kbd> dans un terminal.
       {% endif %}
       {% if refusals %}Elle a préféré se taire {% if refusals|length == 1 %}une fois :{% else %}{{ refusals|length }} fois. La dernière :{% endif %} <span class="reve">« {{ refusals[0]|fr }} »</span>{% endif %}
       </p>

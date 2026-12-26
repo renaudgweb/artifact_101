@@ -55,7 +55,7 @@ from unicodedata import normalize
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageOps
 from fontTools.ttLib import TTFont
 
-import illustration
+from machine import illustration
 
 PRINT_WIDTH = 512            # points imprimables de la TM-T88III
 

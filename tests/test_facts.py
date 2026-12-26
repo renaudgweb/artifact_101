@@ -6,16 +6,15 @@ La règle du jeu imprimée sur chaque fiche est une promesse : ce qui penche est
 On vérifie donc que rien d'inventé ne peut y entrer, et que les faits tirés de
 Wikipédia et du Wiktionnaire sont lus sans contresens.
 
-    python test_facts.py
+    python -m tests.test_facts
 """
 import re
 import urllib.error
 from datetime import datetime
 from unicodedata import normalize
 
-import facts
-import field_note
-from generator import Artifact, Passage
+from machine import facts, field_note
+from machine.generator import Artifact, Passage
 
 CONTEXT = {
     "heure": "22:20", "ciel": "nuages épars", "température_dehors": "-3 °C",

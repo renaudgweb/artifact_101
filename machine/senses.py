@@ -11,7 +11,7 @@ La météo doit savoir où se trouve la machine : `LIEU=latitude,longitude` dans
 `.env`, qui n'est pas publié. La position est arrondie au dixième de degré, une
 dizaine de kilomètres, avant de quitter la machine.
 
-    python senses.py            # ce qu'elle perçoit maintenant, sans Mistral
+    python -m machine.senses            # ce qu'elle perçoit maintenant, sans Mistral
 """
 import json
 import math
@@ -21,9 +21,9 @@ import urllib.request
 
 from dotenv import load_dotenv
 
-import console
+from machine import ROOT, console
 
-_ENV_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
+_ENV_PATH = os.path.join(ROOT, ".env")
 
 # codes de l'Organisation météorologique mondiale, tels qu'Open-Meteo les emploie
 SKY = {

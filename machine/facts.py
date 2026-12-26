@@ -14,7 +14,7 @@ rédigé, et s'imprime tel quel avec sa source :
 Le modèle choisit de quoi partir, il ne réécrit rien. Sans réseau, il reste la
 première ligne et la dernière.
 
-    python facts.py             # ce que la machine pourrait affirmer maintenant
+    python -m machine.facts             # ce que la machine pourrait affirmer maintenant
 """
 import json
 import os
@@ -24,9 +24,8 @@ import urllib.parse
 import urllib.request
 from datetime import datetime
 
-import console
-import senses
-from field_note import span
+from machine import console, senses
+from machine.field_note import span
 
 PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "facts.json")
 MONTHS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août",
@@ -258,7 +257,7 @@ def gather(context, avoid=()):
 
 
 def main():
-    import decider
+    from machine import decider
 
     console.parser(__doc__).parse_args()
     context = decider.gather_context()

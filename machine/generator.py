@@ -12,10 +12,10 @@ Pydantic à `client.chat.parse()`, qui contraint la sortie et la vérifie avant
 qu'elle n'arrive au moteur de rendu.
 
 Nécessite `MISTRAL_API_KEY`, lue depuis l'environnement ou depuis le fichier
-`.env` posé à côté de ce script (ignoré par git, cf. `.gitignore`).
+`.env` à la racine du projet (ignoré par git, cf. `.gitignore`).
 
-    python generator.py                           # écrit generated_artifact.json
-    python make_card.py --inventer --imprimer     # la compose et l'imprime
+    python -m machine.generator                           # écrit generated_artifact.json
+    python -m machine.make_card --inventer --imprimer     # la compose et l'imprime
 """
 import json
 import os
@@ -23,11 +23,7 @@ import random
 import re
 import time
 
-import console
-import facts
-import field_note
-import memory
-import senses
+from machine import ROOT, console, facts, field_note, memory, senses
 
 from dotenv import load_dotenv
 from mistralai.client import Mistral
@@ -36,12 +32,12 @@ from pydantic import BaseModel, Field
 
 # Chemin explicite plutôt que la recherche par défaut de load_dotenv : le
 # fichier doit être trouvé même quand le script est lancé depuis ailleurs.
-_ENV_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
+_ENV_PATH = os.path.join(ROOT, ".env")
 
 # Cet abonnement n'ouvre que la famille ministral : mistral-large répond 403
 # tier_not_allowed, et mistral-medium/small ainsi que magistral répondent 429 en
 # permanence. 14b est le plus gros modèle réellement joignable.
-#   python -c "import generator; \
+#   python -c "from machine import generator; \
 #     print([m.id for m in generator._client().models.list().data])"
 MODEL = "ministral-14b-latest"
 # Une fiche est courte ; la marge sert aux préambules éventuels du modèle.
@@ -279,7 +275,7 @@ def generate(context, subject="", model=MODEL, avoid=None):
 
 
 def main():
-    import decider
+    from machine import decider
 
     ap = console.parser(__doc__)
     ap.add_argument("-s", "--sortie", default="generated_artifact.json",

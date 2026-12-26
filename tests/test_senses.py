@@ -2,7 +2,7 @@
 """
 Contrôle de ce que perçoit la machine, sans réseau ni Mistral.
 
-    python test_senses.py
+    python -m tests.test_senses
 """
 import io
 import json
@@ -11,8 +11,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
-import decider
-import senses
+from machine import decider, senses
 
 # réponse d'Open-Meteo pour Berlin le 2026-12-24, sans les champs inutilisés
 ANSWER = {

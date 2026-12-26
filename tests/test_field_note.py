@@ -6,7 +6,7 @@ Le modèle écrit ce qu'il veut et la machine tourne seule : chaque cas, ordinai
 ou tordu, doit donner une image que l'imprimante accepte, où chaque texte est
 entier, seul sur un fond uni, et où la prose se lit dans l'ordre.
 
-    python test_field_note.py
+    python -m tests.test_field_note
 """
 import os
 import tempfile
@@ -14,8 +14,8 @@ from concurrent.futures import ProcessPoolExecutor
 
 from PIL import Image, ImageChops, ImageFilter
 
-import field_note
-from field_note import PRINT_WIDTH, THRESHOLD, compose
+from machine import ROOT, field_note
+from machine.field_note import PRINT_WIDTH, THRESHOLD, compose
 
 AIR = 6                      # fond uni exigé autour de chaque lettre
 LONG = ("Un paragraphe qui n'en finit pas d'expliquer l'instrument qu'on lui a demandé de "
@@ -53,7 +53,7 @@ def check(name, data, blocks=None):
 
 
 def main():
-    os.chdir(os.path.dirname(os.path.abspath(__file__)))
+    os.chdir(ROOT)
     base = field_note.load_json("sample_artifact.json")
     picture = os.path.join(tempfile.mkdtemp(), "picture.png")
     Image.linear_gradient("L").save(picture)

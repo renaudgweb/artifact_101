@@ -6,9 +6,9 @@ La machine, livrée à elle-même.
 fiche, la compose, la garde en mémoire et l'imprime. Sinon, elle se tait jusqu'à la
 fois suivante.
 
-    python agent.py --une-fois --sans-imprimer    # un cycle, pour voir
-    python agent.py                               # toutes les 30 minutes
-    python agent.py -i 5 --par-jour 4             # retenu pour les prochaines fois
+    python -m machine.agent --une-fois --sans-imprimer    # un cycle, pour voir
+    python -m machine.agent                               # toutes les 30 minutes
+    python -m machine.agent -i 5 --par-jour 4             # retenu pour les prochaines fois
 
 L'intervalle et le nombre de fiches se règlent aussi pendant qu'elle tourne, depuis sa
 page (`web.py`).
@@ -22,15 +22,9 @@ import sys
 import tempfile
 import time
 
-import console
-import decider
-import field_note
-import generator
-import memory
-import printer
-from console import log
+from machine import ROOT, console, decider, field_note, generator, memory, printer
+from machine.console import log
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
 INTERVAL, PER_DAY = 30.0, 12         # tant que personne n'a réglé autre chose
 
 
@@ -60,7 +54,7 @@ def print_card(artifact_id, port, baud):
     row = memory.card(artifact_id)
     log(f"imprime la fiche nº {artifact_id}, « {row['title']} »")
     try:
-        printer.print_image(os.path.join(_HERE, row["image_path"]), device=port, baud=baud)
+        printer.print_image(os.path.join(ROOT, row["image_path"]), device=port, baud=baud)
     except printer.ErreurImprimante as exc:
         raise RuntimeError(f"impression échouée, fiche conservée : {exc}") from exc
     memory.mark_printed(artifact_id)
@@ -108,7 +102,7 @@ def rest():
 
 def _claim():
     """Prend le jeton de la machine, le dossier du projet. None s'il est déjà pris."""
-    token = os.open(_HERE, os.O_RDONLY)
+    token = os.open(ROOT, os.O_RDONLY)
     try:
         fcntl.flock(token, fcntl.LOCK_EX | fcntl.LOCK_NB)
         return token

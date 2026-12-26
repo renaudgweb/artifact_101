@@ -3,7 +3,7 @@
 Contrôle de la page, sans réseau, sans modèle ni imprimante, sur une mémoire vide
 faite pour l'occasion.
 
-    python test_web.py
+    python -m tests.test_web
 """
 import os
 import re
@@ -11,16 +11,8 @@ import tempfile
 import time
 from types import SimpleNamespace
 
-import agent
-import console
-import decider
-import facts
-import field_note
-import generator
-import memory
-import printer
-import senses
-import web
+from machine import (agent, console, decider, facts, field_note, generator, memory,
+                     printer, senses, web)
 
 HOME = "http://localhost"
 

@@ -7,7 +7,7 @@ comme le ferait l'imprimante : un octet qui n'est ni une commande connue ni une
 donnée d'image sortirait en caractère parasite. Il fait échouer le test, sauf si
 une réinitialisation l'efface avant qu'il ne s'imprime.
 
-    python test_printer.py
+    python -m tests.test_printer
 """
 import fcntl
 import os
@@ -18,8 +18,7 @@ import time
 
 from PIL import Image
 
-import field_note
-import printer
+from machine import field_note, printer
 import tm88
 
 # réponses à DLE EOT : bits fixes seuls, puis chaque anomalie

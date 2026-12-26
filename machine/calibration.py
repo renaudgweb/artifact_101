@@ -8,15 +8,13 @@ de quoi choisir corps et épaisseur de trait en jugeant sur papier.
   2. des traits de 1 à 4 points
   3 et 4. les deux voix des fiches, du plus petit corps au plus grand
 
-    python calibration.py --imprimer
+    python -m machine.calibration --imprimer
 """
 import sys
 
 from PIL import Image, ImageDraw
 
-import console
-import field_note
-import printer
+from machine import console, field_note, printer
 
 WIDTH = field_note.PRINT_WIDTH
 MARGIN = 20

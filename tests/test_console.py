@@ -3,7 +3,7 @@
 Contrôle de ce que disent les commandes : tout est en français, aide et pannes
 comprises.
 
-    python test_console.py
+    python -m tests.test_console
 """
 import os
 import re
@@ -13,9 +13,8 @@ import tempfile
 import urllib.error
 from concurrent.futures import ThreadPoolExecutor
 
-import console
+from machine import ROOT, console
 
-HERE = os.path.dirname(os.path.abspath(__file__))
 COMMANDS = ("agent", "calibration", "decider", "facts", "generator", "make_card", "memory",
             "senses", "web")
 ENGLISH = re.compile(r"\b(usage:|error|the|show|help|default|invalid|expected|argument|file"
@@ -24,8 +23,8 @@ ENGLISH = re.compile(r"\b(usage:|error|the|show|help|default|invalid|expected|ar
 
 def call(command, *args):
     """Lance une commande. Renvoie (code de sortie, tout ce qu'elle a dit)."""
-    done = subprocess.run([sys.executable, "-B", os.path.join(HERE, command + ".py"), *args],
-                          capture_output=True, text=True, timeout=60, cwd=HERE)
+    done = subprocess.run([sys.executable, "-B", "-m", "machine." + command, *args],
+                          capture_output=True, text=True, timeout=60, cwd=ROOT)
     return done.returncode, done.stdout + done.stderr
 
 

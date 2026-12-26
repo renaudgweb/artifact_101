@@ -22,10 +22,10 @@ import termios
 
 from PIL import Image, ImageChops
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(_HERE, "TM_88"))
+from machine import ROOT, console
 
-import console  # noqa: E402
+sys.path.insert(0, os.path.join(ROOT, "TM_88"))
+
 from tm88 import BANDE, ESC, GS, LARGEUR, ErreurImprimante, Imprimante  # noqa: E402
 
 DEFAULT_DEVICE = "/dev/ttyUSB0"
@@ -99,7 +99,7 @@ def print_image(path, device=DEFAULT_DEVICE, baud=DEFAULT_BAUD):
     size = len(resync) + page.width // 8 * page.height
     # deux fiches envoyées à la fois se mélangeraient. Le dossier du pilote sert de
     # jeton : la seconde attend que la première le rende, même d'un autre programme
-    token = os.open(os.path.join(_HERE, "TM_88"), os.O_RDONLY)
+    token = os.open(os.path.join(ROOT, "TM_88"), os.O_RDONLY)
     try:
         try:
             fcntl.flock(token, fcntl.LOCK_EX | fcntl.LOCK_NB)

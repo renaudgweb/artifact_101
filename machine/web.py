@@ -6,8 +6,8 @@ On y voit ses fiches, on lui en demande une, on l'imprime, on lit ce qui s'est p
 et on règle son caractère et son rythme. La machine elle-même (`agent.py`) tourne à
 côté : fermer la page ne l'endort pas.
 
-    python web.py                          # sur cet ordinateur seulement
-    python web.py -a 0.0.0.0:8000          # depuis tous les appareils de la maison
+    python -m machine.web                          # sur cet ordinateur seulement
+    python -m machine.web -a 0.0.0.0:8000          # depuis tous les appareils de la maison
 
 Il n'y a pas de mot de passe : qui ouvre la page peut imprimer. Ne jamais la rendre
 accessible depuis Internet.
@@ -30,17 +30,9 @@ from PIL import Image
 from werkzeug.exceptions import HTTPException
 from werkzeug.serving import make_server
 
-import agent
-import console
-import decider
-import facts
-import field_note
-import generator
-import memory
-import printer
-import senses
+from machine import (ROOT, agent, console, decider, facts, field_note, generator, memory,
+                     printer, senses)
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
 BY_PAGE = 12
 SUBJECT_MAX, PERSONALITY_MAX = 120, 3000
 
@@ -155,7 +147,7 @@ def _scatter(count, avoid=()):
 def _view(row):
     """Une fiche de la mémoire, prête à être montrée."""
     data, when = json.loads(row["content"]), datetime.fromisoformat(row["created_at"])
-    path = os.path.join(_HERE, row["image_path"] or "")
+    path = os.path.join(ROOT, row["image_path"] or "")
     width, height = Image.open(path).size if os.path.isfile(path) else (0, 0)
     ruin = width == field_note.PRINT_WIDTH
     sources = {fact["text"]: fact["url"] for fact in facts.collection()}
@@ -243,7 +235,7 @@ def card(artifact_id):
 @app.get("/fiches/<int:artifact_id>.png")
 def picture(artifact_id):
     row = memory.card(artifact_id) or abort(404)
-    path = os.path.join(_HERE, row["image_path"] or "")
+    path = os.path.join(ROOT, row["image_path"] or "")
     return send_file(path, max_age=86400) if os.path.isfile(path) else abort(404)
 
 

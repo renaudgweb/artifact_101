@@ -10,7 +10,7 @@ qu'elle a déjà produit et depuis combien de temps elle se tait. Sans ces repè
 elle répond invariablement la même chose. S'y ajoute ce que perçoit `senses.py` : le
 ciel, la lune, son propre corps.
 
-    python decider.py           # une décision, sans rien imprimer
+    python -m machine.decider           # une décision, sans rien imprimer
 """
 import datetime
 import json
@@ -20,11 +20,7 @@ from unicodedata import normalize
 
 from pydantic import BaseModel, Field
 
-import console
-import facts
-import generator
-import memory
-import senses
+from machine import console, facts, generator, memory, senses
 
 # La décision est un jugement court : inutile d'y mettre le modèle le plus gros.
 MODEL = generator.MODEL
