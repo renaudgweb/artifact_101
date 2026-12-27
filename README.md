@@ -21,9 +21,9 @@ Ouvrir un terminal, y coller cette ligne (Ctrl+Maj+V), puis Entrée :
 u=https://raw.githubusercontent.com/renaudgweb/artifact_101/main/install.sh; bash <(wget -nv -O- $u || curl -fsSL $u)
 ```
 
-Le programme se range dans `~/artifact_101`. Tout ce qui manque s'installe, puis trois questions, où
-Entrée suffit pour passer : la clé, la ville (pour la météo), et si la machine doit vivre seule dès
-que l'ordinateur s'allume (partie 6).
+Le programme se range dans `~/artifact_101`. Tout ce qui manque s'installe, puis viennent les
+questions, où Entrée suffit pour passer : la clé, la ville (pour la météo), si la machine doit vivre
+seule dès que l'ordinateur s'allume, et si sa page s'ouvre alors à toute la maison (partie 6).
 
 **La lancer** : « Machine à artefacts », dans le menu des applications, ou `bash launch.sh` dans son
 dossier. Sa page s'ouvre dans le navigateur, et la machine vit tant que la fenêtre du terminal reste
@@ -33,6 +33,10 @@ ouverte. Avec un autre port série : `bash launch.sh -d /dev/ttyUSB1`.
 la même ligne. Ce qui est en place n'est pas refait. Les réglages, la mémoire, les images et les
 services déjà installés ne sont jamais écrasés ; un fichier du programme modifié sur place non plus :
 s'il gêne la mise à jour, elle s'arrête et le dit.
+
+Une machine installée avant le 27 décembre 2026 garde son caractère, son intervalle et ses fiches
+par jour : ils sont repris de sa mémoire. Sa ville, qui était `LIEU` dans `.env`, n'y est plus lue :
+la mise à jour la redemande.
 
 **Depuis un ZIP ou une clé USB** : `bash install.sh` dans le dossier du programme l'installe là où il
 est. Le ranger d'abord à sa place définitive.
@@ -102,7 +106,7 @@ Toutes les commandes se lancent depuis la racine du projet, environnement activ�
 | `python -m machine.make_card --inventer --imprimer` | demande une fiche à Mistral, puis l'imprime |
 | `python -m machine.agent` | la machine livrée à elle-même : un cycle toutes les 30 minutes |
 | `python -m machine.agent --une-fois --sans-imprimer` | un seul cycle, pour voir |
-| `python -m machine.web` | sa page : le rouleau, le journal, le caractère |
+| `python -m machine.web` | sa page : le rouleau, le journal, ses lectures, son caractère |
 | `python -m machine.memory` | les dernières fiches ; `--bilan` les compte |
 | `python -m machine.senses` | ce que la machine perçoit en ce moment |
 | `python -m machine.facts` | ce qu'elle pourrait affirmer en ce moment |
@@ -129,7 +133,9 @@ en tête de `machine/field_note.py`) :
 | `emphasis` | son dernier mot fort, de 4 à 12 lettres, devient le mot géant ; ↺ le remplace dans la phrase |
 | `field_note_time` | la nuit : tout est positif à midi, négatif à minuit ; l'heure s'écrit sur sa limite |
 | `notes` | les faits, dans l'ordre des paragraphes de `text` qui les appellent : `figure` (facultatif, en grand), `text`, `source` |
+| `etymology` | l'origine du mot géant, dans la marge, au pied de ses lettres |
 | `silence` | minutes depuis la fiche précédente : la plante grandit avec lui et fleurit au bout d'une semaine |
+| `image_path` | une image, qui prend la place de la plante |
 
 ## 5. Ouvrir sa page
 
@@ -153,6 +159,16 @@ python -m machine.web -a 0.0.0.0:8000
   fait par jour.
 
 Un réglage vaut tout de suite, sans relancer la machine, et se garde d'une fois sur l'autre.
+
+La page suit la règle des fiches, avec une loi de plus : ce qui est souligné obéit. La nuit
+y tombe et s'y retire à l'heure qu'il est.
+
+La page et la machine sont deux programmes : pour que la machine décide seule, lancer
+aussi `python -m machine.agent`, ou l'installer à demeure (partie 6). Ses options `-i` et
+`--par-jour` sont retenues d'une fois sur l'autre et s'affichent sur la page.
+
+**Pas de mot de passe** : qui ouvre la page peut imprimer et changer les réglages. Elle
+refuse les visites venues d'un autre site, mais ne doit jamais être ouverte sur Internet.
 
 ### Choisir ses journaux
 
@@ -189,7 +205,9 @@ pour le retirer. Les accents et les majuscules ne comptent pas.
 
 ### Où vont les réglages
 
-Dans `config.json`, à la racine, que la page écrit : il n'y a pas à l'ouvrir. Il est propre à
+Dans `config.json`, à la racine, que la page écrit : il n'y a pas à l'ouvrir. Il tient les
+journaux, les mots écartés, le caractère, l'intervalle, les fiches par jour et la ville ; les
+options `-i` et `--par-jour` de la machine y écrivent aussi. Seule la clé reste dans `.env`. Il est propre à
 chaque machine et n'est pas publié. La première fois, il est créé d'après `machine/defaults.json` ;
 ensuite il fait seul autorité, et une mise à jour du programme n'y touche jamais. Le copier d'un
 ordinateur à l'autre emporte tous les réglages, ville comprise, mais pas la clé. « Revenir aux
@@ -201,16 +219,6 @@ encore Saint-Étienne ; vide (`""`), la machine se passe du ciel.
 
 Abîmé par une retouche à la main, il n'est pas écrasé : la machine suit la dernière configuration
 lisible, et la page dit à quelle ligne regarder.
-
-La page suit la règle des fiches, avec une loi de plus : ce qui est souligné obéit. La nuit
-y tombe et s'y retire à l'heure qu'il est.
-
-La page et la machine sont deux programmes : pour que la machine décide seule, lancer
-aussi `python -m machine.agent`, ou l'installer à demeure (partie 6). Ses options `-i` et
-`--par-jour` sont retenues d'une fois sur l'autre et s'affichent sur la page.
-
-**Pas de mot de passe** : qui ouvre la page peut imprimer et changer les réglages. Elle
-refuse les visites venues d'un autre site, mais ne doit jamais être ouverte sur Internet.
 
 ## 6. La laisser vivre seule
 
