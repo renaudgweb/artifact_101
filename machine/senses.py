@@ -11,11 +11,12 @@ La météo doit savoir où se trouve la machine : `position`, « latitude,longit
 dans `config.json`, qui n'est pas publié. Elle est arrondie au dixième de degré, une
 dizaine de kilomètres, avant de quitter la machine.
 
-    python -m machine.senses            # ce qu'elle perçoit maintenant, sans Mistral
+    python -m machine.senses            # ce qu'elle perçoit maintenant, sans modèle
 """
 import json
 import math
 import time
+import urllib.parse
 import urllib.request
 
 from machine import config, console
@@ -63,6 +64,17 @@ def weather():
         "lever_du_soleil": today["sunrise"][0][-5:],
         "coucher_du_soleil": today["sunset"][0][-5:],
     }
+
+
+def towns(name):
+    """Les villes de ce nom : [(nom complet, « latitude,longitude »)]. Données Open-Meteo.com."""
+    url = "https://geocoding-api.open-meteo.com/v1/search?" + urllib.parse.urlencode(
+        {"name": name, "count": 5, "language": "fr"})
+    with urllib.request.urlopen(url, timeout=10) as response:
+        found = json.load(response).get("results", [])
+    return [(", ".join(dict.fromkeys(town[part] for part in ("name", "admin2", "admin1", "country")
+                                     if town.get(part))),
+             f"{town['latitude']:.1f},{town['longitude']:.1f}") for town in found]
 
 
 def moon(now=None):

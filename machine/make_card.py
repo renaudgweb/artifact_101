@@ -4,7 +4,7 @@ Compose une fiche et l'imprime au besoin.
 
     python -m machine.make_card --oublier              # la fiche d'exemple, pour voir
     python -m machine.make_card ma_fiche.json -s ma_fiche.png
-    python -m machine.make_card --inventer --imprimer  # demande une fiche à Mistral
+    python -m machine.make_card --inventer --imprimer  # demande une fiche au modèle
 """
 import json
 import sys
@@ -19,7 +19,7 @@ def main():
     ap.add_argument("fiche", nargs="?", default=DEFAULT_JSON,
                     help="contenu de la fiche, en JSON (d'ordinaire %(default)s)")
     ap.add_argument("-i", "--inventer", action="store_true",
-                    help="demander une fiche à Mistral au lieu de lire un JSON")
+                    help="demander une fiche au modèle au lieu de lire un JSON")
     ap.add_argument("--oublier", action="store_true",
                     help="ne rien lire ni écrire dans la mémoire de la machine")
     ap.add_argument("-s", "--sortie", default="artifact_card.png",

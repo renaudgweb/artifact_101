@@ -1,35 +1,31 @@
 #!/usr/bin/env python3
 """
-Les premiers réglages : la clé de Mistral et la ville, que la machine ne peut pas deviner.
+Les premiers réglages : une clé, celle de Mistral, et la ville, que la machine ne peut pas deviner.
 Prépare aussi ses fichiers, puis vérifie qu'elle sait composer une fiche, sans rien imprimer.
 
 `install.sh` lance cette commande. Elle ne demande que ce qui manque et n'écrase jamais rien :
-on peut la relancer quand on veut. La clé va dans `.env`, la ville dans `config.json`.
+on peut la relancer quand on veut. La clé va dans `.env`, la ville dans `config.json`. Avec la clé
+d'un autre fournisseur déjà dans `.env`, elle ne demande pas celle de Mistral.
 
     python -m machine.first_run
     python -m machine.first_run --ville     # changer de ville
 """
 import getpass
-import json
 import os
 import re
 import sys
 import tempfile
-import urllib.parse
-import urllib.request
 
-from dotenv import dotenv_values
-
-from machine import ROOT, config, console, field_note, generator, memory, printer
+from machine import ROOT, config, console, field_note, llm, memory, printer
 from machine import web  # noqa: F401, sa page doit pouvoir s'ouvrir : la charger le vérifie
+from machine.senses import towns
 
-ENV = os.path.join(ROOT, ".env")
 SAMPLE = os.path.join(ROOT, "sample_artifact.json")
 
 
 def keep(name, value):
     """Ajoute une ligne à la fin de `.env`. Le reste du fichier n'est pas touché."""
-    with open(os.open(ENV, os.O_RDWR | os.O_CREAT | os.O_APPEND, 0o600), "rb+") as fh:
+    with open(os.open(config.ENV, os.O_RDWR | os.O_CREAT | os.O_APPEND, 0o600), "rb+") as fh:
         os.fchmod(fh.fileno(), 0o600)            # la clé ne regarde que son propriétaire
         before = fh.read()
         gap = "\n" if before and not before.endswith(b"\n") else ""
@@ -47,13 +43,12 @@ def ask(question, read=None):
 
 def refused(key):
     """Vrai si Mistral ne veut pas de cette clé. Dans le doute, faute de réseau, on la garde."""
-    os.environ["MISTRAL_API_KEY"] = key
     try:
-        generator._client().models.list()
-    except Exception as exc:
-        if getattr(exc, "status_code", None) == 401:
+        llm.PROVIDERS["mistral"].models(key)
+    except llm.Fault as exc:
+        if exc.status == 401:
             return True
-        print(f"Clé gardée sans avoir pu l'essayer : {console.why(exc)}.")
+        print(f"Clé gardée sans avoir pu l'essayer : {exc}.")
     return False
 
 
@@ -71,17 +66,6 @@ def ask_key():
             keep("MISTRAL_API_KEY", key)
             print("Clé retenue.")
             return
-
-
-def towns(name):
-    """Les villes de ce nom : [(nom complet, « latitude,longitude »)]. Données Open-Meteo.com."""
-    url = "https://geocoding-api.open-meteo.com/v1/search?" + urllib.parse.urlencode(
-        {"name": name, "count": 5, "language": "fr"})
-    with urllib.request.urlopen(url, timeout=10) as response:
-        found = json.load(response).get("results", [])
-    return [(", ".join(dict.fromkeys(town[part] for part in ("name", "admin2", "admin1", "country")
-                                     if town.get(part))),
-             f"{town['latitude']:.1f},{town['longitude']:.1f}") for town in found]
 
 
 def ask_town():
@@ -113,13 +97,16 @@ def main():
     ap.add_argument("--ville", action="store_true", help="changer de ville")
     args = ap.parse_args()
 
-    if not dotenv_values(ENV).get("MISTRAL_API_KEY") and sys.stdin.isatty():
+    # à voir avant tout le reste, qui le crée : elle a la ville de `defaults.json`, pas la sienne
+    new = not os.path.exists(config.PATH)
+    if not any(map(llm.key, llm.PROVIDERS)) and sys.stdin.isatty():
         ask_key()
-    if not dotenv_values(ENV).get("MISTRAL_API_KEY"):
+    if not any(map(llm.key, llm.PROVIDERS)):
         print("Pas de clé de Mistral : elle ne pourra rien écrire. Pour la donner plus tard, relance "
               "l'installation.")
+    elif not llm.ready():
+        print("Aucun fournisseur en service n'a sa clé : choisis-en un sur la page, « Ses voix ».")
 
-    new = not os.path.exists(config.PATH)        # elle a la ville de `defaults.json`, pas la sienne
     if config.fault():           # rien ne s'y enregistre, et la ville y est peut-être déjà
         print(f"config.json ne se lit pas ({config.fault()}). La ville attendra qu'il soit réparé.")
     else:

@@ -162,7 +162,7 @@ def test_outages():
     answers.update(Un=(feed(story("Une digue", "https://a.example/1")), '"v1"', "lundi"), Deux=refused,
                    Trois=(b"<html/>", None, None))
     assert look() == ["Deux", "Trois", "Un"] and kept() == ["Une digue."]
-    assert said == ["pas de nouvelles (le serveur a répondu 503) : Deux",
+    assert said == ["pas de nouvelles (le serveur a répondu 503, indisponible) : Deux",
                     "pas de nouvelles (contenu illisible) : Trois"], said
     assert look() == look(5) == [], "rien ne se redemande avant l'heure"
 

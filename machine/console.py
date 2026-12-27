@@ -26,8 +26,8 @@ FRENCH = {
 }
 argparse._ = lambda text: FRENCH.get(text, text)
 
-ANSWERS = {401: "clé refusée", 403: "accès refusé", 404: "introuvable",
-           429: "trop de demandes"}
+ANSWERS = {400: "demande refusée", 401: "clé refusée", 402: "crédit insuffisant", 403: "accès refusé",
+           404: "introuvable", 429: "trop de demandes", 503: "indisponible", 529: "surchargé"}
 
 
 # où garder ce qui se passe : la machine et sa page y mettent `memory.note`
@@ -53,14 +53,18 @@ def parser(doc):
     return ap
 
 
+def answered(code, told=""):
+    """Ce que veut dire la réponse d'un serveur, ou `told` si l'on en sait plus."""
+    told = told or ANSWERS.get(code)
+    return f"le serveur a répondu {code}" + (f", {told}" if told else "")
+
+
 def why(exc):
     """La raison d'une panne, en quelques mots."""
     code = getattr(exc, "status_code", None) or getattr(exc, "code", None)
     if isinstance(code, int):
-        return f"le serveur a répondu {code}" + (
-            f", {ANSWERS[code]}" if code in ANSWERS else "")
-    if (isinstance(exc, (urllib.error.URLError, TimeoutError, ConnectionError))
-            or type(exc).__module__.startswith("httpx")):
+        return answered(code)
+    if isinstance(exc, (urllib.error.URLError, TimeoutError, ConnectionError)):
         return "injoignable"
     if isinstance(exc, FileNotFoundError):
         return f"fichier introuvable, {exc.filename}"
@@ -69,7 +73,8 @@ def why(exc):
     if isinstance(exc, (ValueError, LookupError)):
         line = getattr(exc, "lineno", None)
         return "contenu illisible" + (f" à la ligne {line}" if line else "")
-    if type(exc) is RuntimeError:
+    if type(exc) is RuntimeError or (isinstance(exc, RuntimeError)
+                                     and type(exc).__module__.startswith("machine.")):
         return str(exc)                          # les nôtres, déjà en français
     return f"erreur inattendue, {type(exc).__name__} {exc}"
 

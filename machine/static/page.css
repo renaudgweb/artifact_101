@@ -240,6 +240,33 @@ ul, dl, dd { margin: 0; padding: 0; list-style: none; }
 .nuee .fort { font-family: Mur, Georgia, serif; }
 .liste.pause .nuee { text-decoration: line-through; }
 
+/* ses voix : la première parle le plus fort ; celle qu'on éteint est barrée */
+.voix { padding: 0 var(--marge) 3rem; }
+#voix > li { --poids: 0; padding-bottom: 3.4rem; scroll-margin-top: 1rem; }
+#voix > li:nth-child(1) { --poids: 1; }
+#voix > li:nth-child(2) { --poids: .5; }
+#voix > li:nth-child(3) { --poids: .2; }
+#voix .nom { font-size: calc(1.9rem + var(--poids) * clamp(2.4rem, 9vw, 9rem)); line-height: .95; }
+#voix li:not(:has([name=marche]:checked)) .nom { text-decoration: line-through; }
+#voix [draggable=true] { cursor: grab; background: linear-gradient(currentColor, currentColor) 0 100% / 100% 2px no-repeat; }
+#voix .tenu { opacity: .35; }
+#voix .avant { box-shadow: 0 -8px; }
+#voix .apres { box-shadow: 0 8px; }
+.sante, .essaye { max-width: 58ch; margin-top: .8rem; overflow-wrap: anywhere; }
+.sante[data-panne] { border-left: 8px solid; padding-left: .8rem; }
+.sante { margin-top: calc(.8rem + var(--poids) * 1.8rem); }
+.essaye { font-size: 1.45rem; line-height: 1.45; margin-top: 1.4rem; }
+.essaye, .pres { scroll-margin-top: 45vh; }
+.voix .phrase { margin: 1rem 0 .8rem; max-width: 62rem; }
+.voix .phrase [type=checkbox] { width: 1.35rem; margin-right: .3rem; }
+.voix select { font-size: 1.2rem; max-width: min(100%, 24rem); }
+.voix > p:not(.gestes) { max-width: 58ch; margin: 1.2rem 0; }
+.muettes li, .villes li, .versions li { padding-top: .8rem; }
+.versions small { display: block; }
+.portes dt { font: 400 italic 2.4rem/1.1 Mur, Georgia, serif; }
+.portes dd { margin: .4rem 0 1.6rem; }
+.reglages > h2 { margin: 1.5rem 0 1rem; }
+
 .phrase .large { width: auto; max-width: 100%; text-align: left; }
 .phrase [type=number] { width: 4.6em; }
 select { max-width: 100%; cursor: pointer; }

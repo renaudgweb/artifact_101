@@ -1,5 +1,37 @@
 {
  "position": "45.4,4.4",
+ "llm": [
+  {
+   "id": "mistral",
+   "on": true,
+   "model": "ministral-14b-latest",
+   "decider": ""
+  },
+  {
+   "id": "openai",
+   "on": false,
+   "model": "",
+   "decider": ""
+  },
+  {
+   "id": "anthropic",
+   "on": false,
+   "model": "",
+   "decider": ""
+  },
+  {
+   "id": "gemini",
+   "on": false,
+   "model": "",
+   "decider": ""
+  },
+  {
+   "id": "openrouter",
+   "on": false,
+   "model": "",
+   "decider": ""
+  }
+ ],
  "papers": [
   {
    "id": "le_monde",

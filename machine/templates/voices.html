@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% import "pieces.html" as p %}
+{# les modèles d'un fournisseur ; `blank` est ce que veut dire ne rien choisir #}
+{% macro choice(field, shelves, chosen, blank) %}
+<select id="{{ field }}" name="{{ field }}">
+  <option value="">{{ blank }}</option>
+  {% for house, models in shelves.items() %}
+  {% if house %}<optgroup label="{{ house }}">{% endif %}
+  {% for model in models %}<option{{ ' selected' if model == chosen }}>{{ model }}</option>
+  {% endfor %}
+  {% if house %}</optgroup>{% endif %}
+  {% endfor %}
+</select>
+{%- endmacro %}
+{% block title %}Ses voix{% endblock %}
+{% block main %}
+<header class="tete">
+  <h1>Ses voix</h1>
+  {% if fault %}{{ p.damaged(fault) }}
+  {% elif wrong %}<p role="alert">{{ wrong|fr }}</p>
+  {% elif told and not trials %}<p role="status">{{ told|fr }}</p>{% endif %}
+  {% if ones %}<p>Tout ce qui est droit ici, un modèle de langue l’a écrit. La première voix parle ; si elle tombe en panne, la suivante prend la parole.</p>
+  {% else %}<p>Elle n’a aucune clé, donc aucune voix. Il lui en faut une pour écrire.</p>{% endif %}
+</header>
+
+{% if ones %}
+<form class="voix" method="post" action="#reponse">
+  <button name="retenir" value="1" hidden></button>{# ce que fait la touche Entrée : pas « essayer » #}
+  <ol id="voix">
+  {% for one in ones %}
+    <li id="{{ one.id }}">
+      <input type="hidden" name="voix" value="{{ one.id }}">
+      <h2><span class="nom">{{ one.name }}</span></h2>
+      <p class="sante"{% if one.bad %} data-panne{% endif %}>{{ one.notes|join(' ')|fr }}</p>
+      <p class="phrase">
+        <input type="checkbox" id="marche_{{ one.id }}" name="marche" value="{{ one.id }}"{{ ' checked' if one.on }}>
+        <label for="marche_{{ one.id }}">En service.</label>
+        <label for="modele_{{ one.id }}">Elle écrit avec</label>
+        {{ choice('modele_' ~ one.id, one.shelves, one.model, 'aucun modèle') }}
+        <label for="decision_{{ one.id }}">et décide avec</label>
+        {{ choice('decision_' ~ one.id, one.shelves, one.decider, 'le même') }}.
+      </p>
+      <p class="gestes">
+        <button class="petit" name="essayer" value="{{ one.id }}" aria-label="Essayer {{ one.name }}">essayer</button>
+        <button class="petit" name="monter" value="{{ one.id }}" aria-label="Monter {{ one.name }}">monter</button>
+        <button class="petit" name="descendre" value="{{ one.id }}" aria-label="Descendre {{ one.name }}">descendre</button>
+      </p>
+      {% for trial in trials if trial.id == one.id %}
+      <p class="essaye"{% if loop.first %} id="reponse" role="status"{% endif %}>{{ trial.model }}
+      {% if trial.fault %}ne répond pas : {{ trial.fault|fr }}.{% else %}répond : <span class="reve">« {{ trial.phrase|fr }} »</span>{% endif %}</p>
+      {% endfor %}
+    </li>
+  {% endfor %}
+  </ol>
+  <p id="attente" role="status">{{ (told if trials)|default('', true)|fr }}</p>
+  <p class="gestes"><button name="retenir" value="1">Retenir</button>
+  <button class="petit" name="relire" value="1">relire les listes de modèles</button></p>
+  <p>Essayer pose une vraie question, une petite : c’est le seul moyen de savoir si ton abonnement ouvre un modèle, car certains fournisseurs montrent aussi ceux qu’ils refusent. Une décision est courte, un petit modèle y suffit.</p>
+</form>
+{% endif %}
+
+{{ p.fact(fact) }}
+
+{% if mute %}
+<section class="reglages" aria-labelledby="muettes">
+  <h2 id="muettes">Sans clé, elles se taisent</h2>
+  <p>Pour en éveiller une, crée sa clé, puis ajoute sa ligne au fichier .env, à la racine du programme. La clé ne passe jamais par cette page. Recharge-la ensuite, il n’y a rien à relancer.</p>
+  <ul class="muettes">
+  {% for one in mute %}
+    <li><a href="{{ one.keys }}" rel="noreferrer">{{ one.name }}</a> <kbd>{{ one.variable }}=…</kbd></li>
+  {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endblock %}

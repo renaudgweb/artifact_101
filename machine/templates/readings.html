@@ -8,7 +8,7 @@
 {% block main %}
 <header class="tete">
   <h1>Ses lectures</h1>
-  {% if wrong %}<p role="alert">{{ ('config.json ne se lit pas (' ~ wrong ~ '). Elle s\'en tient à la dernière configuration lisible, et rien ne peut être retenu. Répare le fichier, ou')|fr }} <a href="{{ url_for('origin', shelf='journaux') }}">repars de l’origine</a>.</p>
+  {% if wrong %}{{ p.damaged(wrong) }}
   {% elif told %}<p role="status">{{ told|fr }}</p>{% endif %}
   {% if kept %}<p>Elle garde {{ kept }} titres de presse et peut en dire {{ fit }}. Les mots écartés arrêtent les autres.</p>
   {% else %}<p>Elle n’a encore aucun titre de presse. Les premiers arrivent dès qu’un journal répond.</p>{% endif %}

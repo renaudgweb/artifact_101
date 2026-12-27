@@ -12,8 +12,9 @@ langue, qui invente. L'italique est celle des faits, tous vérifiables, avec leu
 
 **Ce qu'il faut** : un ordinateur sous Debian 12, Ubuntu 22.04, Linux Mint 21, Raspberry Pi OS, ou
 plus récent ; Internet ; un compte qui a les droits d'administrateur ; une clé de
-[Mistral](https://console.mistral.ai/), que l'installation demandera. L'imprimante peut attendre :
-sans elle, les fiches se lisent sur la page. Ni Windows ni macOS.
+[Mistral](https://console.mistral.ai/), que l'installation demandera, ou celle d'un autre fournisseur
+(partie 5, « Choisir ses voix »). L'imprimante peut attendre : sans elle, les fiches se lisent sur la
+page. Ni Windows ni macOS.
 
 Ouvrir un terminal, y coller cette ligne (Ctrl+Maj+V), puis Entrée :
 
@@ -59,14 +60,14 @@ python -m machine.first_run        # la clé, la ville, puis une vérification
 
 Les polices des fiches sont dans `machine/fonts/` ; DejaVu ne sert qu'aux symboles (∅ ∑ ↺).
 
-La clé est gardée dans un fichier `.env`, à la racine. Pour en changer, le corriger dans un éditeur
-de texte, puis relancer la machine et sa page :
+La clé est gardée dans un fichier `.env`, à la racine. Pour en changer, ou en ajouter une, l'ouvrir
+dans un éditeur de texte ; il n'y a rien à relancer :
 
 ```
 MISTRAL_API_KEY=…
 ```
 
-La ville, pour la météo, est avec les autres réglages (partie 5). Pour en changer, sans rien relancer :
+La ville, pour la météo, est avec les autres réglages. Elle se change sur la page (partie 5), ou ici :
 
 ```bash
 python -m machine.first_run --ville
@@ -104,10 +105,11 @@ Toutes les commandes se lancent depuis la racine du projet, environnement activ�
 | Commande | Effet |
 |---|---|
 | `python -m machine.make_card ma_fiche.json --imprimer` | compose et imprime une fiche écrite à la main |
-| `python -m machine.make_card --inventer --imprimer` | demande une fiche à Mistral, puis l'imprime |
+| `python -m machine.make_card --inventer --imprimer` | fait écrire une fiche par un modèle, puis l'imprime |
 | `python -m machine.agent` | la machine livrée à elle-même : un cycle toutes les 30 minutes |
 | `python -m machine.agent --une-fois --sans-imprimer` | un seul cycle, pour voir |
-| `python -m machine.web` | sa page : le rouleau, le journal, ses lectures, son caractère |
+| `python -m machine.web` | sa page : fiches, journal et réglages |
+| `python -m machine.llm` | ses voix : qui a une clé, qui est en service ; `--essayer` leur pose une vraie question |
 | `python -m machine.memory` | les dernières fiches ; `--bilan` les compte |
 | `python -m machine.senses` | ce que la machine perçoit en ce moment |
 | `python -m machine.facts` | ce qu'elle pourrait affirmer en ce moment |
@@ -116,10 +118,11 @@ Toutes les commandes se lancent depuis la racine du projet, environnement activ�
 | `python -m machine.calibration --imprimer` | mire : densités, traits, corps de texte |
 
 Chaque commande s'explique avec `--aide`. Celles qui impriment acceptent `-d/--port` et
-`-b/--vitesse`. `make_card.py --seuil` règle la graisse des lettres, `--oublier` laisse
+`-b/--vitesse`. Celles qui font écrire un modèle acceptent `-m`, pour en essayer un cette fois-là :
+`-m ministral-8b-latest`, ou `-m openai:` suivi de son nom. `make_card.py --seuil` règle la graisse des lettres, `--oublier` laisse
 la mémoire de la machine intacte.
 
-Les contrôles se lancent sans imprimante, sans réseau et sans Mistral (celui de l'installation prend
+Les contrôles se lancent sans imprimante, sans réseau et sans clé (celui de l'installation prend
 une vingtaine de secondes) :
 
 ```bash
@@ -156,8 +159,10 @@ python -m machine.web -a 0.0.0.0:8000
   ou non ; chaque fiche a sa page, où on l'imprime.
 - **Le journal** : ce qui s'est passé, et pourquoi elle s'est tue.
 - **Ses lectures** : les journaux où elle prend des titres, et les mots qui en écartent.
+- **Ses voix** : les modèles de langue qui écrivent pour elle, et dans quel ordre.
 - **Son caractère** : qui elle est, à quel rythme elle réfléchit, combien de fiches elle
   fait par jour.
+- **Ses réglages** : sa ville, tout ce que contient `config.json`, et les versions précédentes.
 
 Un réglage vaut tout de suite, sans relancer la machine, et se garde d'une fois sur l'autre.
 
@@ -168,8 +173,56 @@ La page et la machine sont deux programmes : pour que la machine décide seule, 
 aussi `python -m machine.agent`, ou l'installer à demeure (partie 6). Ses options `-i` et
 `--par-jour` sont retenues d'une fois sur l'autre et s'affichent sur la page.
 
-**Pas de mot de passe** : qui ouvre la page peut imprimer et changer les réglages. Elle
-refuse les visites venues d'un autre site, mais ne doit jamais être ouverte sur Internet.
+**Un mot de passe, si l'on veut.** Sans lui, qui ouvre la page peut imprimer et changer les
+réglages. Pour les réserver, ajouter une ligne à `.env` :
+
+```
+MOT_DE_PASSE=…
+```
+
+Le navigateur le demande alors avant tout changement de réglage et tout essai d'un modèle (le nom
+d'utilisateur est libre). Voir les fiches, en demander et les imprimer restent ouverts à toute la
+maison, de même que lire les réglages, ville comprise. Il circule en clair sur le réseau de la maison :
+en choisir un qui ne serve nulle part ailleurs.
+
+La page refuse les visites venues d'un autre site, mais ne doit jamais être ouverte sur Internet.
+
+### Choisir ses voix
+
+Au départ, Mistral écrit seul. Quatre autres fournisseurs peuvent le remplacer, ou prendre la suite
+quand il tombe en panne. Pour chacun, créer une clé et ajouter sa ligne à `.env` :
+
+| Fournisseur | Ligne dans `.env` | Où créer la clé |
+|---|---|---|
+| Mistral | `MISTRAL_API_KEY=…` | [console.mistral.ai](https://console.mistral.ai/) |
+| OpenAI | `OPENAI_API_KEY=…` | [platform.openai.com](https://platform.openai.com/api-keys) |
+| Anthropic | `ANTHROPIC_API_KEY=…` | [platform.claude.com](https://platform.claude.com/settings/keys) |
+| Google Gemini | `GEMINI_API_KEY=…` | [aistudio.google.com](https://aistudio.google.com/apikey) |
+| OpenRouter | `OPENROUTER_API_KEY=…` | [openrouter.ai](https://openrouter.ai/settings/keys) |
+
+La clé ne passe jamais par la page, et n'y paraît jamais. Recharger « Ses voix » : le fournisseur s'y
+trouve, éteint. Il ne servira qu'une fois mis en service, car il peut coûter de l'argent.
+
+- **L'ordre** fait la priorité : tirer un nom, ou « monter » et « descendre ». La première voix parle ;
+  les autres attendent qu'elle tombe en panne.
+- **Les modèles** viennent du fournisseur, relus une fois par jour ou sur demande. Décider d'écrire
+  est une question courte : un modèle plus petit y suffit, et se choisit à part.
+- **Essayer** pose une vraie question, une petite, au modèle choisi. C'est le seul moyen de savoir si
+  l'abonnement l'ouvre : certains fournisseurs montrent aussi ceux qu'ils refusent.
+- **Retenir** enregistre ; rien ne compte avant.
+
+| Ce qui arrive | Ce qu'elle fait |
+|---|---|
+| trop de demandes | elle attend 20, 45 puis 90 secondes, et passe à la voix suivante |
+| panne du réseau ou du fournisseur | elle passe tout de suite à la suivante |
+| clé refusée, crédit insuffisant, modèle fermé | de même |
+| réponse inutilisable | de même |
+
+Une voix qui vient de tomber en panne passe derrière les autres : dix minutes pour une panne, une
+heure pour un refus. Changer `.env` ou le modèle lui redonne sa place. Le journal dit qui a failli,
+pourquoi, et qui a pris la suite.
+
+La consigne a été réglée pour Mistral, sur vingt-cinq fiches. Un autre modèle écrira autrement.
 
 ### Choisir ses journaux
 
@@ -207,19 +260,27 @@ pour le retirer. Les accents et les majuscules ne comptent pas.
 ### Où vont les réglages
 
 Dans `config.json`, à la racine, que la page écrit : il n'y a pas à l'ouvrir. Il tient les
-journaux, les mots écartés, le caractère, l'intervalle, les fiches par jour et la ville ; les
-options `-i` et `--par-jour` de la machine y écrivent aussi. Seule la clé reste dans `.env`. Il est propre à
-chaque machine et n'est pas publié. La première fois, il est créé d'après `machine/defaults.json` ;
-ensuite il fait seul autorité, et une mise à jour du programme n'y touche jamais. Le copier d'un
-ordinateur à l'autre emporte tous les réglages, ville comprise, mais pas la clé. « Revenir aux
-journaux d'origine » et « Revenir aux mots d'origine » rendent ceux du début.
+journaux, les mots écartés, les voix, le caractère, l'intervalle, les fiches par jour et la ville ; les
+options `-i` et `--par-jour` de la machine y écrivent aussi. Seuls les clés et le mot de passe restent
+dans `.env`. Il est propre à chaque machine et n'est pas publié. La première fois, il est créé d'après
+`machine/defaults.json` ; ensuite il fait seul autorité, et une mise à jour du programme n'y touche
+jamais. Le copier d'un ordinateur à l'autre emporte tous les réglages, ville comprise, mais pas les
+clés. « Revenir aux journaux d'origine » et « Revenir aux mots d'origine » rendent ceux du début.
+
+**Revenir en arrière** : avant chaque changement, la version en place est gardée, et les dix dernières
+restent, de `config.json.1` à `config.json.10`. « Ses réglages » les propose, avec ce qui changerait ;
+y revenir se défait de la même façon.
+
+**Un réglage que le programme ne connaît pas**, venu d'une autre version ou ajouté à la main, n'est
+jamais effacé. « Ses réglages » le montre selon son type et permet de le changer. Une entrée qui
+ressemble à une clé n'est pas affichée : la page signale seulement qu'elle est mal rangée.
 
 La ville y est sous le nom de `position` : sa latitude et sa longitude. Au départ, c'est
 Saint-Étienne, `"45.4,4.4"` ; l'installation demande la bonne (partie 1). Absente du fichier, c'est
 encore Saint-Étienne ; vide (`""`), la machine se passe du ciel.
 
 Abîmé par une retouche à la main, il n'est pas écrasé : la machine suit la dernière configuration
-lisible, et la page dit à quelle ligne regarder.
+lisible, la page dit à quelle ligne regarder, et propose de revenir à une version d'avant.
 
 ## 6. La laisser vivre seule
 
@@ -233,7 +294,7 @@ Une fois en place, l'installation n'y touche plus, sauf pour les relancer après
 | Commande | Effet |
 |---|---|
 | `journalctl -u machine -f` | suivre ce qu'elle fait ; Ctrl-C pour cesser de regarder, elle continue |
-| `sudo systemctl restart machine` | la relancer, après un changement de clé dans `.env` |
+| `sudo systemctl restart machine` | la relancer |
 | `sudo systemctl stop machine` | l'arrêter jusqu'au prochain démarrage de l'ordinateur |
 
 Pour la page, les mêmes commandes avec `machine-web`.
@@ -295,13 +356,14 @@ Une source en panne est signalée dans le journal, et la machine s'en passe.
 
 **Ce qui sort de la machine** : chaque journal voit passer une demande de flux, comme d'un
 lecteur RSS. Certains refusent que leurs textes servent à une intelligence artificielle, et
-l'écrivent dans leur `robots.txt` ; or les titres retenus sont envoyés à Mistral. Pour un usage
+l'écrivent dans leur `robots.txt` ; or les titres retenus sont envoyés au modèle. Pour un usage
 personnel, c'est à chacun d'en juger ; pour s'en passer, mettre le journal en pause.
 
 Open-Meteo reçoit la position arrondie au dixième de
 degré, une dizaine de kilomètres. Wikipédia et le Wiktionnaire reçoivent la date et le
-mot géant. Mistral reçoit les relevés, des titres de presse et les titres des fiches
-passées. La position n'y est pas, mais les heures du soleil et les journaux de la région la
+mot géant. Le fournisseur du modèle, Mistral au départ, reçoit les relevés, des titres de presse et
+les titres des fiches passées ; avec plusieurs voix en service, chacun de ceux qui prennent la parole
+les reçoit, et OpenRouter les confie à d'autres. La position n'y est pas, mais les heures du soleil et les journaux de la région la
 laissent deviner. Ils s'impriment aussi sur la fiche et s'affichent sur la page : y penser avant
 d'en publier une image.
 
@@ -318,8 +380,12 @@ d'en publier une image.
 | `l'adresse … est déjà prise` | la page est déjà ouverte ailleurs, peut-être par son service ; en choisir une autre (`-a 127.0.0.1:8001`) |
 | `Une machine tourne déjà` | le service est en marche ; `sudo systemctl stop machine` avant de la lancer à la main |
 | `No module named 'machine'` | commande lancée hors de la racine du projet |
-| `MISTRAL_API_KEY introuvable` | pas encore de clé : relancer l'installation, elle la demandera |
-| `le serveur a répondu 401` ou `403` | clé Mistral fausse, ou modèle absent de l'abonnement (`-m`) |
+| `aucune voix en service n'a de clé et de modèle` | pas encore de clé : relancer l'installation, elle la demandera ; ou un fournisseur a sa clé mais n'est pas en service, sur « Ses voix » |
+| `aucune voix n'a répondu` | chacune dit pourquoi, à la suite |
+| `le serveur a répondu 401` | clé fausse ou retirée, dans `.env` |
+| `le serveur a répondu 402` | crédit insuffisant chez ce fournisseur |
+| `le serveur a répondu 403` | modèle absent de l'abonnement : « Essayer » en montre un qui répond |
+| `sa réponse est coupée` | le modèle n'a pas su s'arrêter ; en choisir un plus grand |
 
 Une fiche qui n'a pas pu sortir reste en mémoire, marquée « non imprimée ». Après une
 impression interrompue il n'y a rien à faire : la suivante remet l'imprimante en ordre
@@ -341,6 +407,7 @@ machine/           le programme
   calibration.py     la mire
   decider.py         décider de créer
   generator.py       écrire les rêves
+  llm.py             parler aux modèles de langue, et passer de l'un à l'autre
   facts.py           rassembler les faits, dont facts.json
   news.py            lire les journaux
   config.py          garder les réglages, d'après defaults.json la première fois
@@ -356,7 +423,7 @@ sample_artifact.json   la fiche d'exemple
 ```
 
 À côté, hors de git, car propres à chaque machine : `artifacts.db` (sa mémoire), `art/` (ses images),
-`config.json` (ses réglages, dont sa ville), `.env` (sa clé), `venv/` et `install.log`.
+`config.json` et ses copies (ses réglages, dont sa ville), `.env` (ses clés), `venv/` et `install.log`.
 
 ## Licence
 

@@ -22,7 +22,8 @@ import sys
 import tempfile
 import time
 
-from machine import ROOT, config, console, decider, field_note, generator, memory, news, printer
+from machine import (ROOT, config, console, decider, field_note, generator, llm, memory, news,
+                     printer)
 from machine.console import log
 
 INTERVAL, PER_DAY = 30.0, 12         # tant que personne n'a réglé autre chose
@@ -38,7 +39,7 @@ def per_day():
     return config.setting("per_day", PER_DAY)
 
 
-def create(context, subject="", model=generator.MODEL):
+def create(context, subject="", model=""):
     """Écrit une fiche, la compose et la garde. Renvoie son numéro."""
     card = generator.generate(context, subject=subject, model=model,
                               avoid=memory.recent_summaries())
@@ -69,14 +70,14 @@ def run_once(args):
         return False
 
     context = decider.gather_context()
-    decision = decider.decide(context=context, model=args.mistral)
+    decision = decider.decide(context=context, model=args.modele)
     if not decision.should_print:
         log(f"se tait : {decision.reason}")
         return False
 
     log(f"crée : {decision.concept}")
 
-    artifact_id = create(context, decision.concept, args.mistral)
+    artifact_id = create(context, decision.concept, args.modele)
 
     if args.sans_imprimer:
         log("rien n'est imprimé, comme demandé")
@@ -130,7 +131,7 @@ def main():
                     help="tout faire, sauf imprimer")
     ap.add_argument("--par-jour", type=int, metavar="FICHES",
                     help=f"nombre de fiches à ne pas dépasser (à l'origine {PER_DAY})")
-    generator.add_model(ap)
+    llm.add_model(ap)
     printer.add_port(ap)
     args = ap.parse_args()
 
@@ -147,6 +148,7 @@ def main():
         sys.exit("Une machine tourne déjà.")
     minutes = f"{interval():g}".replace(".", ",")
     log(f"éveillée : un cycle toutes les {minutes} min, {per_day()} fiches par jour au plus")
+    config.private()
     memory.adjust(resting_since=None)
     while True:
         try:

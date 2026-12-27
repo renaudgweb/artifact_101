@@ -5,6 +5,7 @@ faite pour l'occasion.
 
     python -m tests.test_web
 """
+import base64
 import json
 import os
 import re
@@ -12,8 +13,8 @@ import tempfile
 import time
 from types import SimpleNamespace
 
-from machine import (agent, config, console, decider, facts, field_note, generator, memory,
-                     news, printer, senses, web)
+from machine import (agent, config, console, decider, facts, field_note, generator, llm,
+                     memory, news, printer, senses, web)
 
 HOME = "http://localhost"
 
@@ -167,11 +168,187 @@ def readings(client, ok):
     assert "ne se lit pas" not in client.get("/lectures").text
 
 
+def voices(client, ok):
+    """Ses voix : on choisit, on range, on essaie, et seul « Retenir » enregistre."""
+    offered = {"mistral": ["ministral-14b-latest", "ministral-3b-latest"], "openai": ["gpt-x", "gpt-y"]}
+    looked, tried = [], []
+
+    def look(names, fresh=False):
+        looked.append((names, fresh))
+        return {name: (offered[name], None) if name in offered else
+                ([], llm.Fault("refused", "le serveur a répondu 401, clé refusée", 401)) for name in names}
+
+    def try_out(name, model):
+        tried.append((name, model))
+        if model == "gpt-y":
+            raise llm.Fault("down", "injoignable")
+        return "<b>Je suis là.</b>"
+
+    llm.look, llm.try_out = look, try_out
+
+    def post(code=200, order=["mistral", "openai", "openrouter"], **more):
+        data = {"voix": order, "marche": ["mistral"], "modele_mistral": "ministral-14b-latest", **more}
+        page = client.post("/voix", data=data, headers=ok)
+        assert page.status_code == code, (more, page.status_code, page.text)
+        return re.sub("[\u202f\u00a0]", " ", page.text)
+
+    def ranks(page):
+        return re.findall(r'name="voix" value="(\w+)"', page)
+
+    def told():
+        return [(one["id"], one["on"], one["model"], one["decider"]) for one in config.voices()]
+
+    # seuls ceux qui ont une clé se règlent ; les autres disent où la mettre, sans jamais la demander
+    first = told()
+    page = client.get("/voix").text
+    assert ranks(page) == ["mistral", "openai", "openrouter"] and looked == [(ranks(page), False)]
+    assert "ANTHROPIC_API_KEY=…" in page and "GEMINI_API_KEY=…" in page and "OPENAI_API_KEY" not in page
+    assert "<option selected>ministral-14b-latest</option>" in page and "clé refusée" in page
+
+    # ranger et essayer montrent, sans rien retenir
+    assert ranks(post(monter="openai")) == ["openai", "mistral", "openrouter"]
+    assert ranks(post(descendre="openrouter")) == ranks(post(monter="mistral")) == ["mistral", "openai", "openrouter"]
+    page = post(essayer="openai", modele_openai="gpt-x", decision_openai="gpt-y")
+    assert tried == [("openai", "gpt-x"), ("openai", "gpt-y")]
+    assert '<span class="reve">« &lt;b&gt;Je suis là.' in page and re.search(r"gpt-y\s+ne répond pas : injoignable", page)
+    assert "<option selected>gpt-x</option>" in page and "Rien n’est encore retenu" in page
+    post(relire="1")
+    assert looked[-1][1] and told() == first
+
+    # ce qui ne tient pas s'explique, et ne change rien
+    for wrong, why in (({"modele_openai": "gpt-inconnu"}, "OpenAI ne propose pas ce modèle"),
+                       ({"decision_mistral": "../../etc"}, "Mistral ne propose pas"),
+                       ({"marche": ["mistral", "openai"]}, "Choisis un modèle de OpenAI"),
+                       ({"marche": []}, "au moins une voix"), ({"order": ["mistral"]}, "Les clés ont changé"),
+                       ({"order": ["mistral", "openai", "intrus"]}, "Les clés ont changé"),
+                       ({"essayer": "openai"}, "un modèle à essayer")):
+        page = post(422, **{"retenir": "1", **({"retenir": None} if "essayer" in wrong else {}), **wrong})
+        assert 'role="alert"' in page and why in page, (wrong, page)
+    assert told() == first
+
+    # retenir : l'ordre, les modèles, et ceux qui n'ont pas de clé gardent leur place
+    post(302, order=["openai", "openrouter", "mistral"], marche=["openai", "mistral"], modele_openai="gpt-x",
+         decision_openai="gpt-y", retenir="1")
+    assert told() == [("openai", True, "gpt-x", "gpt-y"), ("openrouter", False, "", ""), ("anthropic", False, "", ""),
+                      ("gemini", False, "", ""), ("mistral", True, "ministral-14b-latest", "")]
+    assert memory.journal(1)[0]["line"] == "ses voix : OpenAI (gpt-x), puis Mistral (ministral-14b-latest)"
+    page = client.get("/voix?retenu=1").text
+    assert ranks(page) == ["openai", "openrouter", "mistral"] and "C’est retenu" in page
+    assert [(one.id, model) for one, model in llm.ready("decider")] == [
+        ("openai", "gpt-y"), ("mistral", "ministral-14b-latest")]
+
+    # un modèle retiré reste choisi et le dit ; il ne bloque pas le reste
+    offered["openai"] = ["gpt-y"]
+    page = client.get("/voix").text
+    assert "<option selected>gpt-x</option>" in page and "gpt-x n’est pas dans sa liste" in page
+    post(302, order=["mistral", "openai", "openrouter"], marche=["mistral"], modele_openai="gpt-x", retenir="1")
+    assert told()[0][0] == "mistral" and [one.id for one, _ in llm.ready()] == ["mistral"]
+
+
+def settings(client, ok):
+    """Ses réglages : la ville, ce que le programme ne connaît pas, et le retour en arrière."""
+    def post(path, code=302, **data):
+        page = client.post("/reglages" + path, data=data, headers=ok)
+        assert page.status_code == code, (path, data, page.status_code, page.text)
+        return re.sub("[\u202f\u00a0]", " ", page.text)
+
+    with open(config.PATH, encoding="utf-8") as fh:
+        data = json.load(fh)
+    data.update(lampe={"allumée": True, "force": 0.5, "rang": 2, "noms": ["a", "b"], "autre": [1]},
+                note="<b>oui</b>", cle_api="sk-ne-pas-montrer")
+    with open(config.PATH, "w", encoding="utf-8") as fh:
+        json.dump(data, fh)
+
+    # la ville : un nom se cherche, une position se retient, le reste s'explique
+    senses.towns = lambda name: [("Berlin, Allemagne", "52.5,13.4")] if name == "Berlin" else []
+    assert 'name="lieu" value="52.5,13.4"' in post("/ville", 200, ville="Berlin")
+    for wrong, why in (("Nulleville", "Aucune ville"), ("91,0", "Une position"), ("45.4", "Une position"),
+                       ("", "Il faut le nom")):
+        assert why in post("/ville", 422, ville=wrong), wrong
+    assert config.position() == config.origin()["position"]
+    post("/ville", ville="Berlin", lieu="52.5,13.4")
+    assert config.position() == "52.5,13.4" and "52.5" not in memory.journal(1)[0]["line"]
+    post("/ville", ville="52.5,13.4", sans="1")
+    assert config.position() == ""
+    post("/ville", ville=" 52.5, 13.4 ")
+    assert config.position() == "52.5,13.4"
+
+    # le reste : chacun selon son type, sans rien perdre ni rien créer
+    page = client.get("/reglages").text
+    assert "&lt;b&gt;oui" in page and "ne-pas-montrer" not in page and "cle_api" in page
+    seen = {name: json.dumps(path) for name, path in (
+        ("on", ["lampe", "allumée"]), ("force", ["lampe", "force"]), ("rang", ["lampe", "rang"]),
+        ("noms", ["lampe", "noms"]), ("autre", ["lampe", "autre"]), ("note", ["note"]))}
+    form = {seen["force"]: "0,8", seen["rang"]: "3", seen["noms"]: "c\r\n\r\nd", seen["autre"]: "[1, 2]",
+            seen["note"]: "non"}
+    for name, value in (("force", "vite"), ("force", "nan"), ("rang", "2,5"), ("autre", "{}"), ("autre", "["),
+                        ("noms", "x" * 20_001)):
+        page = post("/reste", 422, vu=list(seen.values()), **{**form, seen[name]: value})
+        assert "cette valeur ne convient pas" in page, (name, page)
+    before = config.current()
+    intruder = {json.dumps(["per_day"]): "99", json.dumps(["neuf"]): "1", json.dumps(["cle_api"]): "x"}
+    post("/reste", vu=[*seen.values(), *intruder], **form, **intruder)
+    assert config.current() == {**before, "note": "non", "lampe": {
+        "allumée": False, "force": 0.8, "rang": 3, "noms": ["c", "d"], "autre": [1, 2]}}
+    # un réglage que la page ne montrait pas n'est pas vidé
+    post("/reste", vu=seen["note"], **{seen["note"]: "peut-être"})
+    assert config.current()["lampe"]["force"] == 0.8 and config.current()["note"] == "peut-être"
+
+    # revenir en arrière se confirme, et se défait
+    page = client.get("/reglages").text
+    stamp = re.search(r"/reglages/retour/(\d+)", page)[1]
+    page = client.get(f"/reglages/retour/{stamp}").text
+    assert "Revenir en arrière" in page and "note" in page and config.current()["note"] == "peut-être"
+    post(f"/retour/{stamp}")
+    assert config.current()["note"] == "non"
+    post(f"/retour/{config.copies()[0][0]}")
+    assert config.current()["note"] == "peut-être"
+    assert client.get("/reglages/retour/12").status_code == 404
+    assert client.get("/reglages/retour/../../.env").status_code == 404
+
+    for path in ("/voix", "/reglages/ville", "/reglages/reste", f"/reglages/retour/{stamp}"):
+        assert client.post(path, headers={"Origin": "http://piege.example.com"}).status_code == 403, path
+
+
+def password(client, ok):
+    """Avec un mot de passe, tout ce qui règle le demande ; voir et demander une fiche, non."""
+    with open(config.ENV, "a", encoding="utf-8") as fh:
+        fh.write("MOT_DE_PASSE=sésame\n")
+
+    def basic(word):
+        return {**ok, "Authorization": "Basic " + base64.b64encode(f"moi:{word}".encode()).decode()}
+
+    before = config.current()
+    # toute porte qui écrit est fermée, sauf celles qu'on a voulu laisser ouvertes
+    doors = [rule for rule in web.app.url_map.iter_rules() if "POST" in rule.methods]
+    assert {rule.endpoint for rule in doors} - web.FREE >= {
+        "character", "paper", "words", "pause", "remove", "origin", "voices", "town", "rest", "back"}
+    pause, web.time.sleep = time.sleep, lambda _: None
+    for rule in doors:
+        if rule.endpoint not in web.FREE:
+            path = re.sub(r"<int:\w+>", "1", rule.rule).replace("<shelf>", "journaux").replace("<identifier>", "rfi")
+            for headers in (ok, basic(""), basic("sesame"), {**ok, "Authorization": "Bearer sésame"}):
+                page = client.post(path, headers=headers)
+                assert page.status_code == 401 and "Basic" in page.headers["WWW-Authenticate"], (path, headers)
+                assert "sésame" not in page.text
+    web.time.sleep = pause
+    assert config.current() == before
+    assert client.post("/reglages/ville", data={"sans": "1"}, headers=basic("sésame")).status_code == 302
+    assert config.position() == ""
+    config.adjust(position="52.5,13.4")
+    assert client.get("/reglages").status_code == client.get("/").status_code == 200
+    assert client.post("/fiches/99/imprimer", headers=ok).status_code == 404, "sans mot de passe"
+
+
 def main():
     folder = tempfile.mkdtemp()
-    memory.DB_PATH, config.PATH = (os.path.join(folder, name) for name in ("essai.db", "config.json"))
+    memory.DB_PATH, config.PATH, config.ENV = (
+        os.path.join(folder, name) for name in ("essai.db", "config.json", ".env"))
     memory.ART_DIR = os.path.join(folder, "art")
-    os.environ["MISTRAL_API_KEY"] = "clé-secrète"
+    for name in ("MOT_DE_PASSE", *(one.variable for one in llm.PROVIDERS.values())):
+        os.environ.pop(name, None)
+    with open(config.ENV, "w", encoding="utf-8") as fh:
+        fh.write("MISTRAL_API_KEY=clé-secrète\nOPENAI_API_KEY=autre-secrète\nOPENROUTER_API_KEY=secrète\n")
     sky = {"lever_du_soleil": "08:16", "coucher_du_soleil": "15:55"}
     senses.perceive = lambda: sky
     news.refresh = lambda: None
@@ -249,7 +426,7 @@ def main():
     printer.print_image = refuse
     decider.decide = lambda context, model: decider.Decision(
         should_print=True, reason="", concepts=["un phare"])
-    assert agent.run_once(SimpleNamespace(mistral="", sans_imprimer=False, port="", vitesse=0))
+    assert agent.run_once(SimpleNamespace(modele="", sans_imprimer=False, port="", vitesse=0))
     assert memory.journal(1)[0]["line"] == "impression échouée, fiche conservée : Plus de papier"
     assert not memory.card(2)["printed"]
 
@@ -278,6 +455,9 @@ def main():
     assert agent.interval() == 7.5
 
     readings(client, ok)
+    voices(client, ok)
+    settings(client, ok)
+    password(client, ok)
 
     # la machine se voit depuis la page, et ne se lance pas deux fois
     assert web._next_question()[0] == "asleep"
@@ -289,13 +469,18 @@ def main():
     assert web._next_question()[0] == "thinking"
     os.close(token)
 
-    # ni la position ni la clé ne sortent, sur aucune page
+    # ni la position ni la clé ne sortent, sur aucune page ; la première se règle sur une seule
     for path in ("/", "/journal", "/caractere", "/fiches/1", "/lectures", "/lectures/mots/nouvelle",
                  "/lectures/mots/les_drames", "/lectures/journaux/nouveau", "/lectures/journaux/rfi",
-                 "/lectures/journaux/rfi/retirer", "/lectures/origine/mots"):
+                 "/lectures/journaux/rfi/retirer", "/lectures/origine/mots", "/voix", "/reglages",
+                 f"/reglages/retour/{config.copies()[0][0]}"):
         page = client.get(path)
         assert page.status_code == 200 and '<html lang="fr"' in page.text, path
-        assert not re.search("52[.,]5|13[.,]4|secrète", page.text), path
+        assert not re.search("secrète|sésame|ne-pas-montrer", page.text + str(page.headers)), path
+        assert path == "/reglages" or not re.search("52[.,]5|13[.,]4", page.text), path
+    assert not any(re.search("secrète|sésame|52[.,]5", row["line"]) for row in memory.journal(10 ** 6))
+    with open(config.PATH, encoding="utf-8") as fh:
+        assert "secrète" not in fh.read()
     print("web : tout est bon")
 
 

@@ -14,7 +14,7 @@ import sys
 import tempfile
 import urllib.error
 
-from machine import config, first_run, memory
+from machine import config, first_run, llm, memory
 
 TOWNS = [("Berlin, État de Berlin, Allemagne", "52.5,13.4"),
          ("Berlin, New Hampshire, États-Unis", "44.5,-71.2")]
@@ -23,15 +23,15 @@ TOWNS = [("Berlin, État de Berlin, Allemagne", "52.5,13.4"),
 def fresh(env=None):
     """Une machine qui vient d'être copiée, avec ou sans `.env`."""
     folder = tempfile.mkdtemp()
-    first_run.ENV, config.PATH, memory.DB_PATH, memory.ART_DIR = (
+    config.ENV, config.PATH, memory.DB_PATH, memory.ART_DIR = (
         os.path.join(folder, name) for name in (".env", "config.json", "essai.db", "art"))
     if env is not None:
-        with open(first_run.ENV, "w", encoding="utf-8") as fh:
+        with open(config.ENV, "w", encoding="utf-8") as fh:
             fh.write(env)
 
 
 def on_disk():
-    with open(first_run.ENV, encoding="utf-8") as fh:
+    with open(config.ENV, encoding="utf-8") as fh:
         return fh.read()
 
 
@@ -61,6 +61,8 @@ def run(*answers, terminal=True, options=()):
 
 
 def main():
+    for one in llm.PROVIDERS.values():
+        os.environ.pop(one.variable, None)
     tried = []
     first_run.refused = lambda key: tried.append(key) or key == "fausse"
     first_run.towns = lambda name: TOWNS if name == "Berlin" else []
@@ -72,7 +74,7 @@ def main():
     assert tried == ["fausse", "bonne-cle"], "un texte impossible n'est pas envoyé à Mistral"
     assert "Mistral refuse cette clé" in said and "Tout est en place" in said
     assert "bonne-cle" not in said, "la clé ne s'affiche jamais"
-    assert stat.S_IMODE(os.stat(first_run.ENV).st_mode) == 0o600
+    assert stat.S_IMODE(os.stat(config.ENV).st_mode) == 0o600
     assert os.path.isfile(config.PATH) and os.path.isfile(memory.DB_PATH)
     assert os.path.isdir(memory.ART_DIR)
 
@@ -111,12 +113,19 @@ def main():
     # une clé laissée vide se demande, et c'est la nouvelle qui compte
     fresh("MISTRAL_API_KEY=\n")
     run("bonne", "")
-    assert first_run.dotenv_values(first_run.ENV)["MISTRAL_API_KEY"] == "bonne"
+    assert config.secret("MISTRAL_API_KEY") == "bonne"
+
+    # la clé d'un autre fournisseur suffit, mais il faut encore le mettre en service
+    fresh("OPENAI_API_KEY=x\n")
+    said = run("")
+    assert "Aucun fournisseur en service n'a sa clé" in said and "Pas de clé" not in said, said
+    config.adjust(llm=[{**one, "on": one["id"] == "openai", "model": "gpt-x"} for one in config.voices()])
+    assert "Aucun fournisseur" not in run()
 
     # tout passer, d'un Entrée ou de Ctrl-D : la machine est prête quand même
     fresh()
     said = run("", EOFError)
-    assert not os.path.exists(first_run.ENV) and "Tout est en place" in said
+    assert not os.path.exists(config.ENV) and "Tout est en place" in said
     assert "Pas de clé de Mistral" in said and position() == config.origin()["position"]
 
     # sans terminal, aucune question

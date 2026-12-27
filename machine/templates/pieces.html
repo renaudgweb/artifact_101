@@ -51,3 +51,8 @@
 {{ titles(found.stopped) }}
 {% endif %}
 {% endmacro %}
+
+{# un config.json abîmé #}
+{% macro damaged(why) %}
+<p role="alert">{{ ('config.json ne se lit pas (' ~ why ~ '). Elle s\'en tient à la dernière configuration lisible, et rien ne peut être retenu. Répare le fichier,')|fr }} <a href="{{ url_for('settings') }}#retour">reviens à une version précédente</a> ou <a href="{{ url_for('origin', shelf='journaux') }}">repars de l’origine</a>.</p>
+{% endmacro %}

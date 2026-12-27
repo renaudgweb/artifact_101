@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% import "pieces.html" as p %}
+{% block title %}Ses réglages{% endblock %}
+{% block main %}
+<header class="tete">
+  <h1>Ses réglages</h1>
+  {% if fault %}{{ p.damaged(fault) }}
+  {% elif told %}<p role="status">{{ told|fr }}</p>{% endif %}
+  <p>Ils tiennent tous dans un fichier, config.json, que cette page écrit à ta place.</p>
+</header>
+
+<section class="reglages">
+  <dl class="portes">
+  {% for name, label, summary in doors %}
+    <dt><a href="{{ url_for(name) }}">{{ label }}</a></dt><dd>{{ summary|fr }}</dd>
+  {% endfor %}
+  </dl>
+</section>
+
+<form class="reglages" method="post" action="{{ url_for('town') }}#reponse">
+  <button hidden></button>{# ce que fait la touche Entrée : pas la première ville trouvée #}
+  <h2>Sa ville</h2>
+  <p class="phrase"><label for="ville">Elle regarde le ciel de</label>
+    <input id="ville" class="large" name="ville" value="{{ town or position }}" size="18" maxlength="100" autocomplete="off" placeholder="nulle part" aria-describedby="ciel"></p>
+  {% if wrong and typed is none %}<p id="reponse" class="pres" role="alert">{{ wrong|fr }}</p>
+  {% elif towns %}
+  <p id="reponse" class="pres" role="status">Laquelle ?</p>
+  <ul class="villes">
+  {% for name, place in towns %}<li><button class="petit" name="lieu" value="{{ place }}">{{ name }}</button></li>
+  {% endfor %}
+  </ul>
+  {% endif %}
+  <p id="ciel">Un nom de ville, ou sa latitude et sa longitude. Le nom part chez Open-Meteo, qui lui donne la météo ; la position n’en sort qu’arrondie à une dizaine de kilomètres.</p>
+  <p class="gestes"><button>{{ 'Chercher encore' if towns else 'Retenir' }}</button>
+  {% if position %}<button class="petit" name="sans" value="1">se passer du ciel</button>{% endif %}</p>
+</form>
+
+{{ p.fact(fact) }}
+
+{% if fields or misplaced %}
+<form class="reglages" method="post" action="{{ url_for('rest') }}#reponse">
+  <h2>Le reste</h2>
+  <p>Ces réglages sont dans le fichier, mais cette version de la machine ne sait pas ce qu’ils veulent dire. Elle les garde tels quels.</p>
+  {% if misplaced %}<p role="alert">{{ ('Ceci ressemble à une clé : ' ~ misplaced|join(', ') ~ '. Sa place est dans .env, pas ici.')|fr }}</p>{% endif %}
+  {% for one in fields %}
+  {% set id = 'reste_' ~ loop.index %}
+  <div class="phrase">
+    <input type="hidden" name="vu" value="{{ one.key }}">
+    <label for="{{ id }}">{{ one.name }}</label>
+    {% if one.kind == 'bool' %}<input type="checkbox" id="{{ id }}" name="{{ one.key }}" value="1"{{ ' checked' if one.value in (true, '1') }}>
+    {% elif one.kind == 'number' %}<input id="{{ id }}" name="{{ one.key }}" value="{{ one.value }}" inputmode="decimal" required>
+    {% elif one.kind == 'text' and '\n' not in one.value and one.value|length < 60 %}<input id="{{ id }}" class="large" name="{{ one.key }}" value="{{ one.value }}" size="24">
+    {% else %}<small id="{{ id }}_aide">{{ {'list': 'un par ligne', 'json': 'en JSON'}.get(one.kind, '') }}</small>
+    <textarea id="{{ id }}" name="{{ one.key }}" rows="{{ [2, one.value.count('\n') + 1]|max }}" spellcheck="false" aria-describedby="{{ id }}_aide">{{ one.value }}</textarea>{% endif %}
+  </div>
+  {% endfor %}
+  {% if wrong and typed is not none %}<p id="reponse" class="pres" role="alert">{{ wrong|fr }}</p>{% endif %}
+  {% if fields %}<p class="gestes"><button>Retenir</button></p>{% endif %}
+</form>
+{% endif %}
+
+<section class="reglages" aria-labelledby="retour">
+  <h2 id="retour">Revenir en arrière</h2>
+  {% if older %}
+  <p>Avant chaque changement, elle garde la version d’avant. Les dix dernières restent.</p>
+  <ul class="versions">
+  {% for one in older %}<li><a href="{{ url_for('back', stamp=one.stamp) }}">{{ one.when|fr }}</a> <small>{{ ('ce qui changerait : ' ~ one.names)|fr }}</small></li>
+  {% endfor %}
+  </ul>
+  {% else %}<p>Rien n’a encore changé.</p>{% endif %}
+</section>
+{% endblock %}

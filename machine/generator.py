@@ -1,53 +1,33 @@
 #!/usr/bin/env python3
 """
-Le contenu d'une fiche, écrit par Mistral.
+Le contenu d'une fiche, écrit par un modèle de langue.
 
 Une fiche a deux voix. Les faits viennent de `facts.py`, déjà rédigés : on les
 donne au modèle, numérotés, il choisit ceux dont il part et le programme les
 imprime tels quels. Le modèle n'écrit que les rêves. Il ne peut donc pas faire
 passer une invention pour une information.
 
-Il ne rend pas du texte libre mais une structure validée : on passe un modèle
-Pydantic à `client.chat.parse()`, qui contraint la sortie et la vérifie avant
-qu'elle n'arrive au moteur de rendu.
-
-Nécessite `MISTRAL_API_KEY`, lue depuis l'environnement ou depuis le fichier
-`.env` à la racine du projet (ignoré par git, cf. `.gitignore`).
+Il ne rend pas du texte libre mais une structure validée : on passe une classe
+Pydantic à `llm.ask()`, qui contraint la sortie et la vérifie avant qu'elle
+n'arrive au moteur de rendu. Quel modèle répond, et chez qui, se règle ailleurs :
+voir `llm.py`.
 
     python -m machine.generator                           # écrit generated_artifact.json
     python -m machine.make_card --inventer --imprimer     # la compose et l'imprime
 """
 import json
-import os
 import random
 import re
-import time
 
-from machine import ROOT, config, console, facts, field_note, memory, senses
+from pydantic import Field
 
-from dotenv import load_dotenv
-from mistralai.client import Mistral
-from mistralai.client.errors import SDKError
-from pydantic import BaseModel, Field
+from machine import config, console, facts, field_note, llm, memory, senses
 
-# Chemin explicite plutôt que la recherche par défaut de load_dotenv : le
-# fichier doit être trouvé même quand le script est lancé depuis ailleurs.
-_ENV_PATH = os.path.join(ROOT, ".env")
-
-# Cet abonnement n'ouvre que la famille ministral : mistral-large répond 403
-# tier_not_allowed, et mistral-medium/small ainsi que magistral répondent 429 en
-# permanence. 14b est le plus gros modèle réellement joignable.
-#   python -c "from machine import generator; \
-#     print([m.id for m in generator._client().models.list().data])"
-MODEL = "ministral-14b-latest"
 # Une fiche est courte ; la marge sert aux préambules éventuels du modèle.
 MAX_TOKENS = 4000
-# Les informations tirées au sort suffisent à varier les fiches. Plus chaud, ce
-# modèle fait des fautes de français.
+# Les informations tirées au sort suffisent à varier les fiches. Plus chaud, Mistral, le
+# seul à qui elle est envoyée, fait des fautes de français.
 TEMPERATURE = 0.7
-# L'offre est limitée en requêtes par minute et la machine tournera sans
-# surveillance : un 429 doit être attendu, pas remonté comme un échec.
-RETRY_DELAYS = (20, 45, 90)
 
 # Ce que la page web permet de réécrire. La suite de la consigne ne se règle pas : elle
 # tient la promesse de la fiche, « ce qui penche est vrai ».
@@ -119,13 +99,13 @@ rapport avec les précédentes."""
 PROPER = re.compile(r"(?<!^)(?<![.!?…«»:]\s)\b(?!(?:Lune|Soleil|Terre)\b)[A-ZÀÂÇÉÈÊÎÔŒ]\w+")
 
 
-class Passage(BaseModel):
+class Passage(llm.Answer):
     fact: int = Field(description="numéro de l'information dont part ce passage")
     draft: str = Field(description="premier jet")
     dream: str = Field(description="le premier jet corrigé et resserré, vingt mots")
 
 
-class Artifact(BaseModel):
+class Artifact(llm.Answer):
     """Ce que le modèle écrit : les rêves, et le numéro des faits dont ils partent."""
 
     passages: list[Passage]
@@ -177,48 +157,9 @@ class Artifact(BaseModel):
         }
 
 
-def call_with_retry(fn, **kwargs):
-    """Appelle l'API en absorbant les 429.
-
-    L'offre est limitée en requêtes par minute et la machine tournera sans
-    surveillance : un dépassement de quota doit être attendu, pas remonté comme
-    un échec. Une 403 de tier ou une 400 de schéma remonte immédiatement — les
-    réessayer ne ferait que retarder l'erreur.
-    """
-    for attempt, delay in enumerate((0,) + RETRY_DELAYS):
-        if delay:
-            console.log(f"Trop de demandes à Mistral : nouvel essai dans {delay} s "
-                        f"({attempt} sur {len(RETRY_DELAYS)})")
-            time.sleep(delay)
-        try:
-            return fn(**kwargs)
-        except SDKError as exc:
-            if "429" not in str(exc) or attempt == len(RETRY_DELAYS):
-                raise
-
-
 def instructions(rules):
     """La consigne envoyée au modèle : son caractère, réglable, puis les règles."""
     return config.setting("personality", PERSONALITY) + "\n\n" + rules
-
-
-def add_model(ap):
-    """L'option d'une commande qui interroge Mistral."""
-    ap.add_argument("-m", "--mistral", default=MODEL, metavar="NOM",
-                    help="modèle de Mistral à interroger (d'ordinaire %(default)s)")
-
-
-def _client():
-    # override=False : une variable déjà exportée dans le shell gagne sur .env
-    load_dotenv(_ENV_PATH, override=False)
-    key = os.environ.get("MISTRAL_API_KEY")
-    if not key:
-        raise RuntimeError(
-            f"MISTRAL_API_KEY introuvable (ni dans l'environnement, ni dans "
-            f"{_ENV_PATH}). La clé doit y être nommée exactement "
-            f"MISTRAL_API_KEY."
-        )
-    return Mistral(api_key=key)
 
 
 def _listing(known):
@@ -235,16 +176,16 @@ def _listing(known):
               "ce que tu veux.")
 
 
-def generate(context, subject="", model=MODEL, avoid=None):
+def generate(context, subject="", model="", avoid=None):
     """Demande une fiche au modèle. Renvoie le dict prêt pour le rendu.
 
     `context` est ce que la machine perçoit (`decider.gather_context()`) : il donne
     l'heure, le silence et une partie des informations vraies. `subject` est celui que
     le décideur a retenu : il oriente la fiche sans l'écrire. `avoid` est la liste
     des fiches déjà produites. Le modèle ne la voit que s'il choisit lui-même son sujet :
-    il emprunte volontiers à ce qu'on lui demande d'éviter.
+    il emprunte volontiers à ce qu'on lui demande d'éviter. `model` est celui à essayer
+    d'abord (`llm.ready()`), vide pour ceux réglés sur la page.
     """
-    client = _client()
     known = facts.gather(context, avoid=memory.recent_notes() if avoid else ())
     prompt = _listing(known)
     if avoid and not subject:
@@ -258,25 +199,8 @@ def generate(context, subject="", model=MODEL, avoid=None):
         prompt += f"\n\nLe sujet de cette fiche : {subject}"
     prompt += "\n\nÉcris maintenant la fiche."
 
-    response = call_with_retry(
-        client.chat.parse,
-        model=model,
-        max_tokens=MAX_TOKENS,
-        temperature=TEMPERATURE,
-        messages=[
-            {"role": "system", "content": instructions(SYSTEM_PROMPT)},
-            {"role": "user", "content": prompt},
-        ],
-        response_format=Artifact,
-    )
-
-    parsed = response.choices[0].message.parsed
-    if parsed is None:
-        raise RuntimeError(
-            "Le modèle n'a pas renvoyé de structure exploitable : "
-            f"{response.choices[0].message.content!r}"
-        )
-    card = parsed.to_card(known)
+    card = llm.ask(Artifact, instructions(SYSTEM_PROMPT), prompt, MAX_TOKENS, TEMPERATURE,
+                   first=model).to_card(known)
     # ce que la fiche affirme d'elle-même vient de la machine, jamais du modèle
     card["field_note_time"] = context["heure"]
     card["sun"] = facts.sun(context)
@@ -296,10 +220,10 @@ def main():
     ap.add_argument("--sujet", default="", help="sujet à imposer au modèle")
     ap.add_argument("--oublier", action="store_true",
                     help="ne pas lui montrer les fiches précédentes")
-    add_model(ap)
+    llm.add_model(ap)
     args = ap.parse_args()
 
-    card = generate(decider.gather_context(), subject=args.sujet, model=args.mistral,
+    card = generate(decider.gather_context(), subject=args.sujet, model=args.modele,
                     avoid=None if args.oublier else memory.recent_summaries())
     with open(args.sortie, "w", encoding="utf-8") as fh:
         json.dump(card, fh, ensure_ascii=False, indent=2)

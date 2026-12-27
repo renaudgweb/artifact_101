@@ -16,12 +16,11 @@ import datetime
 import json
 import random
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
-from machine import console, facts, generator, memory, senses
+from machine import console, facts, generator, llm, memory, senses
 
-# La décision est un jugement court : inutile d'y mettre le modèle le plus gros.
-MODEL = generator.MODEL
+# La décision est un jugement court : un modèle plus petit peut s'en charger, voir « Ses voix ».
 MAX_TOKENS = 1000
 TEMPERATURE = 0.8
 
@@ -53,7 +52,7 @@ Réponds :
   les thèmes ni le vocabulaire de tes dernières fiches. Liste vide si tu ne crées pas."""
 
 
-class Decision(BaseModel):
+class Decision(llm.Answer):
     should_print: bool = Field(description="créer une fiche maintenant, ou non")
     reason: str = Field(description="une phrase courte, jamais imprimée")
     concepts: list[str] = Field(
@@ -97,9 +96,8 @@ def _format_context(context):
     return "\n".join(lines)
 
 
-def decide(context, model=MODEL):
+def decide(context, model=""):
     """Demande au modèle s'il veut créer. Renvoie une `Decision`."""
-    client = generator._client()
     avoid = memory.recent_summaries()
 
     prompt = _format_context(context)
@@ -111,37 +109,21 @@ def decide(context, model=MODEL):
         )
     prompt += "\n\nVeux-tu créer quelque chose maintenant ?"
 
-    response = generator.call_with_retry(
-        client.chat.parse,
-        model=model,
-        max_tokens=MAX_TOKENS,
-        temperature=TEMPERATURE,
-        messages=[
-            {"role": "system", "content": generator.instructions(SYSTEM_PROMPT)},
-            {"role": "user", "content": prompt},
-        ],
-        response_format=Decision,
-    )
-
-    parsed = response.choices[0].message.parsed
-    if parsed is None:
-        raise RuntimeError(
-            "Décision illisible : "
-            f"{response.choices[0].message.content!r}"
-        )
+    parsed = llm.ask(Decision, generator.instructions(SYSTEM_PROMPT), prompt, MAX_TOKENS,
+                     TEMPERATURE, task="decider", first=model)
     parsed.concepts = _freshest(parsed.concepts, avoid)
     return parsed
 
 
 def main():
     ap = console.parser(__doc__)
-    generator.add_model(ap)
+    llm.add_model(ap)
     ap.add_argument("--json", action="store_true",
                     help="la décision seule, en JSON")
     args = ap.parse_args()
 
     context = gather_context()
-    decision = decide(context=context, model=args.mistral)
+    decision = decide(context=context, model=args.modele)
 
     if args.json:
         print(json.dumps(decision.model_dump(), ensure_ascii=False, indent=2))

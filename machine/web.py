@@ -1,20 +1,23 @@
 #!/usr/bin/env python3
 """
-La page de la machine : son rouleau, son journal, ses lectures, son caractère.
+La page de la machine : son rouleau, son journal, et tout ce qui se règle chez elle.
 
-On y voit ses fiches, on lui en demande une, on l'imprime, on lit ce qui s'est passé,
-on choisit ses journaux et les mots qu'elle écarte, on règle son caractère et son rythme.
+On y voit ses fiches, on lui en demande une, on l'imprime, on lit ce qui s'est passé, on
+choisit ses journaux et les mots qu'elle écarte, les modèles qui la font parler, son
+caractère, son rythme et sa ville.
 La machine elle-même (`agent.py`) tourne à côté : fermer la page ne l'endort pas.
 
     python -m machine.web                          # sur cet ordinateur seulement
     python -m machine.web -a 0.0.0.0:8000          # depuis tous les appareils de la maison
 
-Il n'y a pas de mot de passe : qui ouvre la page peut imprimer. Ne jamais la rendre
-accessible depuis Internet.
+Qui ouvre la page peut imprimer. Une ligne `MOT_DE_PASSE=…` dans `.env` réserve les
+réglages à qui le connaît. Ne jamais la rendre accessible depuis Internet.
 """
+import hmac
 import ipaddress
 import json
 import logging
+import math
 import os
 import random
 import re
@@ -31,7 +34,7 @@ from PIL import Image
 from werkzeug.exceptions import HTTPException
 from werkzeug.serving import make_server
 
-from machine import (ROOT, agent, config, console, decider, facts, field_note, generator,
+from machine import (ROOT, agent, config, console, decider, facts, field_note, generator, llm,
                      memory, news, printer, senses)
 
 BY_PAGE = 12
@@ -41,7 +44,7 @@ app = Flask(__name__)
 app.jinja_env.filters["fr"] = field_note.french
 app.jinja_env.trim_blocks = app.jinja_env.lstrip_blocks = True
 app.config.update(port=printer.DEFAULT_DEVICE, vitesse=printer.DEFAULT_BAUD,
-                  mistral=generator.MODEL)
+                  modele="")
 
 
 # --------------------------------------------------------------------------
@@ -58,12 +61,26 @@ def _at_home(host):
         return "." not in name or name.endswith((".local", ".lan", ".home"))
 
 
+# ce qui reste ouvert à toute la maison quand il y a un mot de passe ; le reste le demande
+FREE = {"ask", "print_it"}
+
+
 @app.before_request
 def _guard():
     origin = request.headers.get("Origin")
     if not _at_home(request.host) or (
             request.method == "POST" and origin and urlsplit(origin).netloc != request.host):
         abort(403)
+    if request.method == "POST" and request.endpoint not in FREE and (
+            word := config.secret("MOT_DE_PASSE")):
+        told = request.authorization
+        given = told.password if told and told.type == "basic" else None
+        if given is None or not hmac.compare_digest(given.encode(), word.encode()):
+            if given:
+                time.sleep(1)                   # essayer tous les mots serait long
+            return (render_template("word.html", title="Il faut le mot de passe.",
+                                    text="Les réglages sont réservés à qui le connaît."), 401,
+                    {"WWW-Authenticate": 'Basic realm="machine", charset="UTF-8"'})
 
 
 @app.after_request
@@ -257,7 +274,7 @@ def ask():
 
     def write():
         console.log("quelqu'un lui demande une fiche" + (f" sur : {subject}" if subject else ""))
-        number = agent.create(decider.gather_context(), subject, app.config["mistral"])
+        number = agent.create(decider.gather_context(), subject, app.config["modele"])
         return f"/fiches/{number}"
     return _start("Elle écrit.", write)
 
@@ -527,10 +544,243 @@ def origin(shelf):
     if lost:
         text += f" Tu perds ce que tu as ajouté : {_listed(lost)}."
     if fault:
-        text = ("Toute la configuration repart du début, son caractère et son rythme compris. Le "
+        text = ("Toute la configuration repart du début, ses voix, son caractère et sa ville compris. Le "
                 "fichier abîmé reste à côté, sous le nom config.json.abime.")
     return render_template("confirm.html", title="Revenir à l'origine ?", text=text,
                            go="Revenir à l'origine", back="Ne rien changer")
+
+
+# --------------------------------------------------------------------------
+# ses voix : les fournisseurs de modèles
+# --------------------------------------------------------------------------
+
+def _moment(stamp):
+    when = datetime.fromtimestamp(stamp)
+    return f"le {_day(when)} à {_hour(when)}"
+
+
+def _health(one, found, exc):
+    """Ce qu'on sait d'un fournisseur, en quelques phrases, et s'il y a de quoi s'inquiéter."""
+    if exc:
+        return [_sentence(str(exc))], True
+    told, bad = [f"{len(found)} modèles possibles."], False
+    for model in dict.fromkeys(filter(None, (one["model"], one["decider"]))):
+        last = llm.state(one["id"], model)
+        if model not in found:
+            told.append(f"{model} n'est pas dans sa liste, il a peut-être été retiré.")
+        if last and last["kind"]:
+            told.append(f"{model} n'a pas répondu {_moment(last['at'])} : {last['fault']}.")
+        elif last:
+            told.append(f"{model} a répondu {_moment(last['at'])}.")
+        bad = bad or model not in found or bool(last and last["kind"])
+    return told, bad
+
+
+def _shelves(one, found):
+    """Les modèles à proposer, celui qui est retenu compris, rangés par maison quand leur nom la
+    dit : {maison: [modèles]}."""
+    kept = [model for model in dict.fromkeys((one["model"], one["decider"])) if model and model not in found]
+    shelves = {}
+    for model in kept + found:
+        shelves.setdefault(model.partition("/")[0] if "/" in model else "", []).append(model)
+    return shelves
+
+
+@app.route("/voix", methods=["GET", "POST"])
+def voices():
+    form, told, wrong, trials = request.form, "", "", []
+    held = [one for one in llm.voices() if llm.key(one["id"])]
+    known = {one["id"]: one for one in held}
+    lists = llm.look(list(known), fresh="relire" in form)
+    if request.method == "POST":
+        order = form.getlist("voix")
+        try:
+            if sorted(order) != sorted(known):
+                raise RuntimeError("Les clés ont changé entre-temps. Voici les voix à jour.")
+            held = [{**known[name], "on": name in form.getlist("marche"),
+                     "model": form.get(f"modele_{name}", ""),
+                     "decider": form.get(f"decision_{name}", "")} for name in order]
+            for gesture, step in (("monter", -1), ("descendre", 1)):
+                if form.get(gesture) in known:
+                    rank = order.index(form[gesture])
+                    one = held.pop(rank)
+                    held.insert(max(0, rank + step), one)
+            for one in held:
+                # ce qui est déjà retenu reste permis, même quand la liste ne se lit pas
+                was = known[one["id"]]
+                if not {one["model"], one["decider"]} <= {"", was["model"], was["decider"], *lists[one["id"]][0]}:
+                    raise RuntimeError(f"{llm.PROVIDERS[one['id']].name} ne propose pas ce modèle.")
+            if "retenir" in form:
+                for one in held:
+                    if one["on"] and not one["model"]:
+                        raise RuntimeError(f"Choisis un modèle de {llm.PROVIDERS[one['id']].name} avant de "
+                                           "le mettre en service.")
+                if not any(one["on"] for one in held):
+                    raise RuntimeError("Il faut au moins une voix en service, sinon elle ne peut plus écrire.")
+                turn = iter(held)                # ceux qui n'ont pas de clé gardent leur place
+                config.adjust(llm=[next(turn) if one["id"] in known else one for one in config.voices()])
+                console.log("ses voix : " + ", puis ".join(
+                    f"{llm.PROVIDERS[one['id']].name} ({one['model']})" for one in held if one["on"]))
+                return redirect(url_for("voices", retenu=1))
+            if form.get("essayer") in known:
+                one = next(one for one in held if one["id"] == form["essayer"])
+                if not one["model"]:
+                    raise RuntimeError("Choisis d'abord un modèle à essayer.")
+                for model in dict.fromkeys(filter(None, (one["model"], one["decider"]))):
+                    trial = {"id": one["id"], "model": model, "phrase": "", "fault": ""}
+                    try:
+                        trial["phrase"] = llm.try_out(one["id"], model)
+                    except llm.Fault as exc:
+                        trial["fault"] = str(exc)
+                    trials.append(trial)
+            told = "Rien n'est encore retenu."
+        except RuntimeError as exc:
+            wrong = str(exc)
+    elif "retenu" in request.args:
+        told = "C'est retenu. Elle s'y tient dès maintenant."
+    shown = []
+    for one in held:
+        found, exc = lists[one["id"]]
+        notes, bad = _health(one, found, exc)
+        shown.append({**one, "name": llm.PROVIDERS[one["id"]].name, "notes": notes, "bad": bad,
+                      "shelves": _shelves(one, found)})
+    page = render_template(
+        "voices.html", ones=shown, told=told, wrong=wrong, trials=trials, fault=config.fault(),
+        mute=[one for one in llm.PROVIDERS.values() if one.id not in known], fact=_scatter(1)[0])
+    return page, 422 if wrong else 200
+
+
+# --------------------------------------------------------------------------
+# ses réglages : tout config.json
+# --------------------------------------------------------------------------
+
+LABELS = {"papers": "ses journaux", "filters": "les mots écartés", "llm": "ses voix",
+          "personality": "son caractère", "interval": "l'intervalle", "per_day": "les fiches par jour",
+          "position": "sa ville"}
+
+
+def _field(path, value):
+    """Un réglage que le programme ne connaît pas, prêt à être montré selon son type."""
+    kind = ("bool" if isinstance(value, bool) else "number" if isinstance(value, (int, float)) else
+            "text" if isinstance(value, str) else
+            "list" if isinstance(value, list) and value and all(isinstance(one, str) for one in value)
+            else "json")
+    shown = {"list": lambda: "\n".join(value), "number": lambda: f"{value}".replace(".", ","),
+             "json": lambda: json.dumps(value, ensure_ascii=False)}.get(kind, lambda: value)()
+    return {"key": json.dumps(path), "name": " › ".join(path), "kind": kind, "value": shown}
+
+
+def _typed(field, value, text):
+    """Ce qui a été saisi, du même type que la valeur qu'il remplace."""
+    wrong = RuntimeError(f"« {field['name']} » : cette valeur ne convient pas.")
+    if len(text) > 20_000:
+        raise wrong
+    if field["kind"] == "bool":
+        return text == "1"
+    if field["kind"] == "text":
+        return text
+    if field["kind"] == "list":
+        return [line.strip() for line in text.split("\n") if line.strip()]
+    try:
+        if field["kind"] == "number":
+            found = type(value)(text.replace(",", ".").strip())
+            return found if math.isfinite(found) else 1 / 0
+        found = json.loads(text)
+    except (ValueError, ZeroDivisionError, RecursionError):
+        raise wrong from None
+    if value is not None and type(found) is not type(value):
+        raise wrong
+    return found
+
+
+def _settings(wrong="", town="", towns=(), typed=None):
+    """La page des réglages, avec ce qui vient d'être saisi s'il y a quelque chose à corriger."""
+    now, minutes = config.current(), f"{agent.interval():g}".replace(".", ",")
+    live = [llm.PROVIDERS[one["id"]].name for one in llm.voices() if one["on"] and llm.key(one["id"])]
+    doors = [
+        ("voices", "Ses voix", ", puis ".join(live) or "aucune n'a de clé"),
+        ("readings", "Ses lectures", f"{len(now['papers'])} journaux, {len(now['filters'])} listes de "
+                                     "mots écartés"),
+        ("character", "Son caractère", f"un cycle toutes les {minutes} min, {agent.per_day()} fiches par "
+                                       "jour au plus, caractère "
+                                       + ("réécrit" if now.get("personality") else "d'origine"))]
+    older = []
+    for stamp, data in config.copies():
+        names = [name for name in {**now, **data} if now.get(name) != data.get(name)]
+        if names:
+            older.append({"stamp": stamp, "when": _moment(stamp / 1e9),
+                          "names": _listed([LABELS.get(name, name) for name in names])})
+    fields = [_field(path, value) for path, value in config.others()]
+    for field in fields:
+        field["value"] = (typed or {}).get(field["key"], field["value"])
+    page = render_template(
+        "settings.html", wrong=wrong, fault=config.fault(), doors=doors, older=older, fields=fields,
+        position=config.position(), town=town, towns=towns, typed=typed, misplaced=config.misplaced(),
+        told="C'est retenu. Elle s'y tient dès maintenant." if "retenu" in request.args else "",
+        fact=_scatter(1)[0])
+    return page, 422 if wrong else 200
+
+
+@app.get("/reglages")
+def settings():
+    return _settings()
+
+
+@app.post("/reglages/ville")
+def town():
+    form = request.form
+    text = "" if "sans" in form else " ".join(form.get("lieu", form.get("ville", "")).split())[:100]
+    try:
+        if text and not re.fullmatch(r"[-+\d.,\s]+", text):
+            try:
+                found = senses.towns(text)
+            except Exception as exc:
+                raise RuntimeError(f"Recherche impossible : {console.why(exc)}.") from exc
+            if not found:
+                raise RuntimeError("Aucune ville de ce nom.")
+            return _settings(town=text, towns=found)
+        if not text and "sans" not in form:
+            raise RuntimeError("Il faut le nom d'une ville, ou sa latitude et sa longitude.")
+        config.check_position(text)
+        config.adjust(position=text.replace(" ", ""))
+    except RuntimeError as exc:
+        return _settings(str(exc), town=text)
+    _sky.update(read=0, seen={})                 # le ciel n'est plus le même
+    console.log("réglée : " + ("sa ville a changé" if text else "elle se passe du ciel"))
+    return redirect(url_for("settings", retenu=1))
+
+
+@app.post("/reglages/reste")
+def rest():
+    """Les réglages que le programme ne connaît pas."""
+    form = request.form
+    # seulement ce que la page montrait : un réglage arrivé depuis n'est pas vidé
+    shown = [(path, value, _field(path, value)) for path, value in config.others()]
+    shown = [one for one in shown if one[2]["key"] in form.getlist("vu")]
+    typed = {field["key"]: form.get(field["key"], "").replace("\r\n", "\n") for _, _, field in shown}
+    try:
+        values = {path: _typed(field, value, typed[field["key"]]) for path, value, field in shown}
+        config.amend(values)
+    except RuntimeError as exc:
+        return _settings(str(exc), typed=typed)
+    console.log("réglée : " + _listed([" › ".join(path) for path in values]))
+    return redirect(url_for("settings", retenu=1))
+
+
+@app.route("/reglages/retour/<int:stamp>", methods=["GET", "POST"])
+def back(stamp):
+    data = dict(config.copies()).get(stamp) or abort(404)
+    if request.method == "POST":
+        config.go_back(stamp)
+        _sky.update(read=0, seen={})
+        console.log(f"réglages : retour à ceux qui valaient {_moment(stamp / 1e9)}")
+        return redirect(url_for("settings", retenu=1))
+    now = config.current()
+    names = [LABELS.get(name, name) for name in {**now, **data} if now.get(name) != data.get(name)]
+    return render_template(
+        "confirm.html", title="Revenir en arrière ?", go="Y revenir", back="Ne rien changer", door="settings",
+        text=f"Les réglages retenus {_moment(stamp / 1e9)} reviennent. Ce qui change : "
+             f"{_listed(names) or 'rien'}. Ceux d'aujourd'hui restent dans la liste, pour te raviser.")
 
 
 MISTAKES = {403: ("Cette porte est fermée.", "La page ne s'ouvre que depuis la maison."),
@@ -555,10 +805,10 @@ def main():
     ap = console.parser(__doc__)
     ap.add_argument("-a", "--adresse", default="127.0.0.1:8000",
                     help="où ouvrir la page (d'ordinaire %(default)s)")
-    generator.add_model(ap)
+    llm.add_model(ap)
     printer.add_port(ap)
     args = ap.parse_args()
-    app.config.update(port=args.port, vitesse=args.vitesse, mistral=args.mistral)
+    app.config.update(port=args.port, vitesse=args.vitesse, modele=args.modele)
 
     host, _, number = args.adresse.rpartition(":")
     try:
@@ -566,6 +816,7 @@ def main():
     except (OSError, ValueError, OverflowError) as exc:
         raise RuntimeError(f"l'adresse {args.adresse} est déjà prise, ou mal écrite") from exc
     console.keep = memory.note
+    config.private()
     logging.getLogger("werkzeug").setLevel(logging.ERROR)     # pas une ligne par visite
     _world()
     name = f"{socket.gethostname()}.local" if host == "0.0.0.0" else host

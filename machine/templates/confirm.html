@@ -4,6 +4,6 @@
 <header class="tete">
   <h1>{{ title|fr }}</h1>
   <p>{{ text|fr }}</p>
-  <form method="post"><p class="gestes"><button>{{ go|fr }}</button> <a href="{{ url_for('readings') }}">{{ back }}</a></p></form>
+  <form method="post"><p class="gestes"><button>{{ go|fr }}</button> <a href="{{ url_for(door|default('readings')) }}">{{ back }}</a></p></form>
 </header>
 {% endblock %}

@@ -1,7 +1,7 @@
 """
-Les réglages de cette machine : ses journaux, les mots qu'elle écarte, son caractère, son
-rythme, sa position. Tout tient dans `config.json`, à la racine, que la page écrit et qui n'est
-pas publié.
+Les réglages de cette machine : ses journaux, les mots qu'elle écarte, les fournisseurs de
+modèles qui la font parler, son caractère, son rythme, sa position. Tout tient dans `config.json`,
+à la racine, que la page écrit et qui n'est pas publié. Seuls les secrets restent dans `.env`.
 
 S'il n'existe pas, il est créé d'après `defaults.json`. Ensuite il fait seul autorité : une
 mise à jour du programme peut changer `defaults.json`, jamais les réglages de quelqu'un.
@@ -9,6 +9,9 @@ mise à jour du programme peut changer `defaults.json`, jamais les réglages de 
 La machine et sa page le relisent dès qu'il change, et l'écrivent d'un seul coup : une coupure
 de courant ne laisse pas un fichier à moitié écrit. Abîmé par une retouche à la main, il n'est
 pas écrasé : on suit la dernière configuration lisible, et la page dit ce qui cloche.
+
+Avant chaque changement, la version en place est gardée à côté, sous le nom de `config.json.1` ;
+les dix dernières restent, pour y revenir.
 """
 import fcntl
 import json
@@ -21,11 +24,15 @@ from functools import lru_cache
 from unicodedata import combining, normalize
 from urllib.parse import urlsplit
 
+from dotenv import dotenv_values
+
 from machine import ROOT, console, field_note, memory
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 PATH = os.path.join(ROOT, "config.json")
 ORIGIN = os.path.join(_HERE, "defaults.json")
+ENV = os.path.join(ROOT, ".env")
+COPIES = 10                  # versions précédentes gardées à côté du fichier
 
 # Les portées d'un journal : un, plusieurs, et leur part des nouvelles. Une ligne de plus ici
 # suffit à en ouvrir une autre.
@@ -38,6 +45,9 @@ PLACES = {"title": "dans le titre", "all": "dans le titre, le résumé ou la rub
 NAME_MAX, URL_MAX, WORD_MAX = 40, 500, 60
 PAPERS_MAX, FEEDS_MAX, FILTERS_MAX, WORDS_MAX = 60, 5, 20, 500
 MINUTES = 15, 1440
+# ce que le programme connaît ; le reste d'un fichier est gardé, et montré tel quel
+KNOWN = {"papers", "filters", "llm", "personality", "interval", "per_day", "position"}
+_SECRET = re.compile(r"(?<![a-z])(cle|key|secret|token|password|mot_?de_?passe)s?(?![a-z])")
 
 _seen = {"stamp": None, "data": None, "fault": "", "adopted": None}
 
@@ -140,13 +150,33 @@ def check_filter(one, others=()):
         pattern(word)
 
 
-CHECKS = {"papers": (check_paper, PAPERS_MAX), "filters": (check_filter, FILTERS_MAX)}
+def check_voice(one, others=()):
+    """De même, pour un fournisseur de modèles. Celui que `llm.py` ne connaît pas est gardé."""
+    if not re.fullmatch(r"\w{1,60}", one["id"]):
+        raise RuntimeError(f"L'identifiant « {one['id']} » est mal écrit.")
+    for model in (one.get("model", ""), one.get("decider", "")):
+        if not re.fullmatch(r"[\w./:@+~-]{0,200}", model, re.A):
+            raise RuntimeError(f"« {model[:60]} » n'est pas le nom d'un modèle.")
+
+
+def check_position(text):
+    """Vide, ou « latitude,longitude »."""
+    try:
+        latitude, longitude = (float(part) for part in text.split(",")) if text else (0, 0)
+    except ValueError:
+        latitude = 99
+    if not (abs(latitude) <= 90 and abs(longitude) <= 180):
+        raise RuntimeError("Une position s'écrit « 45.4,4.4 » : la latitude, puis la longitude.")
+
+
+CHECKS = {"papers": (check_paper, PAPERS_MAX), "filters": (check_filter, FILTERS_MAX),
+          "llm": (check_voice, 60)}
 
 
 def _check(data):
     """Une configuration entière. Ce qui manque ou n'a pas la bonne forme la rend illisible."""
     for name, (check, most) in CHECKS.items():
-        ones = data[name]
+        ones = data[name] if name != "llm" else data.get(name, [])     # il est venu plus tard
         if len(ones) > most or len({one["id"] for one in ones} - {""}) < len(ones):
             raise RuntimeError(f"Il y a trop d'éléments, ou deux fois le même, dans « {name} ».")
         for i, one in enumerate(ones):
@@ -201,9 +231,22 @@ def _load():
     return _seen["data"]
 
 
+def _keep_copy():
+    """Met de côté la version en place, et pousse les autres d'un rang."""
+    if os.path.exists(PATH) and not _seen["fault"]:
+        for rank in range(COPIES - 1, 0, -1):
+            if os.path.exists(f"{PATH}.{rank}"):
+                os.replace(f"{PATH}.{rank}", f"{PATH}.{rank + 1}")
+        shutil.copy2(PATH, PATH + ".1")              # sa date dit de quand elle est
+        os.chmod(PATH + ".1", 0o600)
+
+
 def _write(data):
+    _keep_copy()
     path = PATH + ".tmp"
-    with open(path, "w", encoding="utf-8") as fh:
+    with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w",
+              encoding="utf-8") as fh:
+        os.fchmod(fh.fileno(), 0o600)        # la position ne regarde que son propriétaire
         json.dump(data, fh, ensure_ascii=False, indent=1)
         fh.write("\n")
         fh.flush()
@@ -221,7 +264,8 @@ def change(edit):
                                "enregistré, pour ne pas l'écraser.")
         edit(data)
         _check(data)
-        _write(data)
+        if data != _seen["data"] or not os.path.exists(PATH):
+            _write(data)
 
 
 def _adopt():
@@ -253,9 +297,61 @@ def fault():
     return _seen["fault"]
 
 
+def _spare():
+    """Garde à côté un fichier abîmé, avant de l'écrire de nouveau."""
+    if _seen["fault"]:
+        shutil.copyfile(PATH, PATH + ".abime")
+        os.chmod(PATH + ".abime", 0o600)
+
+
+def copies():
+    """Les versions précédentes qui se lisent encore, la dernière d'abord : [(instant, contenu)].
+    L'instant les désigne : leur rang, lui, change à chaque réglage."""
+    found = []
+    for rank in range(1, COPIES + 1):
+        try:
+            with open(f"{PATH}.{rank}", encoding="utf-8") as fh:
+                stamp, data = os.fstat(fh.fileno()).st_mtime_ns, json.load(fh)
+            _check(data)
+            found.append((stamp, data))
+        except (OSError, ValueError, LookupError, TypeError, AttributeError, RuntimeError):
+            continue
+    return found
+
+
+def go_back(stamp):
+    """Revient à une version précédente. Celle en place est gardée : on peut se raviser."""
+    fault()
+    with _lock():
+        data = dict(copies()).get(stamp)
+        if data is None:
+            raise RuntimeError("Cette version n'est plus là.")
+        _spare()
+        _write(data)
+
+
+def private():
+    """Réserve à leur propriétaire les fichiers qui portent une clé ou la position."""
+    for path in (ENV, PATH, *(f"{PATH}.{rank}" for rank in range(1, COPIES + 1))):
+        try:
+            if os.stat(path).st_mode & 0o077:
+                os.chmod(path, 0o600)
+                console.log(f"{os.path.basename(path)} se lisait de tous les comptes : réservé au tien")
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            console.log(f"{os.path.basename(path)} reste lisible par d'autres : {console.why(exc)}")
+
+
 # --------------------------------------------------------------------------
 # lire et régler
 # --------------------------------------------------------------------------
+
+def secret(name):
+    """Une clé ou un mot de passe, ou chaîne vide. Une variable du terminal gagne sur `.env`, relu
+    à chaque fois : une clé ajoutée vaut tout de suite."""
+    return (os.environ.get(name) or dotenv_values(ENV, interpolate=False).get(name) or "").strip()
+
 
 def papers():
     return current()["papers"]
@@ -263,6 +359,63 @@ def papers():
 
 def filters():
     return current()["filters"]
+
+
+def voices():
+    """Les fournisseurs de modèles, du premier essayé au dernier. Ceux dont le fichier ne parle
+    pas encore se rangent à la fin, éteints."""
+    first = origin().get("llm", [])
+    ones = current().get("llm", first)
+    told = {one["id"] for one in ones}
+    return [{"model": "", "decider": "", **one, **more} for some, more in (
+        (ones, {}), ([one for one in first if one["id"] not in told], {"on": False})) for one in some]
+
+
+def _leaves(value, path):
+    if isinstance(value, dict) and value:
+        for name, inside in value.items():
+            yield from _leaves(inside, (*path, name))
+    else:
+        yield path, value
+
+
+def others():
+    """Les réglages que le programme ne connaît pas, jusqu'au bout des branches : [(chemin,
+    valeur)]. Ce qui ressemble à une clé n'y est pas : voir `misplaced()`."""
+    return [(path, value) for name, inside in current().items() if name not in KNOWN
+            for path, value in _leaves(inside, (name,)) if not _is_secret(path, value)]
+
+
+def _is_secret(path, value):
+    if any(_SECRET.search(fold(name)) for name in path):
+        return True
+    if isinstance(value, dict):
+        return any(_is_secret((name,), inside) for name, inside in value.items())
+    if isinstance(value, list):
+        return any(_is_secret((), inside) for inside in value)
+    return isinstance(value, str) and bool(re.match(r"(sk-|AIza)\S{8}", value))
+
+
+def misplaced():
+    """Les entrées qui ressemblent à une clé : leur place est dans `.env`."""
+    return [".".join(path) for name, inside in current().items()
+            for path, value in _leaves(inside, (name,)) if _is_secret(path, value)]
+
+
+def amend(values):
+    """Change des réglages de `others()` : {chemin: valeur}. Rien ne se crée par là."""
+    def edit(data):
+        for path, value in values.items():
+            inside = data
+            for name in path[:-1]:
+                inside = inside.get(name)
+                if not isinstance(inside, dict):
+                    inside = {}
+            if path[-1] not in inside:
+                raise RuntimeError(f"« {'.'.join(path)} » n'est plus dans le fichier.")
+            inside[path[-1]] = value
+    current()
+    change(edit)
 
 
 def setting(name, default):
@@ -315,7 +468,7 @@ def restore(kind):
     l'origine, et il est gardé à côté."""
     if fault():
         with _lock():
-            shutil.copyfile(PATH, PATH + ".abime")
+            _spare()
             _write(origin())
     else:
         change(lambda data: data.update({kind: origin()[kind]}))

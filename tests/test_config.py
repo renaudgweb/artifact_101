@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """
 Contrôle des réglages, sur un fichier fait pour l'occasion : ce qui le crée, ce qui le garde,
-ce qu'il refuse, et ce que reconnaît un mot écarté.
+ce qu'il refuse, comment on y revient, où sont les secrets, et ce que reconnaît un mot écarté.
 
     python -m tests.test_config
 """
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -22,7 +23,15 @@ LIST = {"id": "", "name": "Les plantes", "where": "title", "on": True, "words": 
 def fresh():
     """Une machine qui vient d'être installée."""
     folder = tempfile.mkdtemp()
-    memory.DB_PATH, config.PATH = (os.path.join(folder, name) for name in ("essai.db", "config.json"))
+    memory.DB_PATH, config.PATH, config.ENV = (
+        os.path.join(folder, name) for name in ("essai.db", "config.json", ".env"))
+
+
+def by_hand(**changes):
+    """Retouche le fichier sans passer par le programme. None retire une entrée."""
+    data = {name: value for name, value in {**on_disk(), **changes}.items() if value is not None}
+    with open(config.PATH, "w", encoding="utf-8") as fh:
+        json.dump(data, fh)
 
 
 def refusal(act, *args):
@@ -75,10 +84,7 @@ def test_file():
     assert config.setting("personality", "d'origine") == "d'origine" and "personality" not in on_disk()
 
     # une retouche à la main se voit tout de suite
-    data = on_disk()
-    data["per_day"] = 9
-    with open(config.PATH, "w", encoding="utf-8") as fh:
-        json.dump(data, fh)
+    by_hand(per_day=9)
     assert agent.per_day() == 9
 
 
@@ -107,6 +113,8 @@ def test_damage():
                  json.dumps({**good, "position": [52.5, 13.4]}),
                  json.dumps({**good, "papers": [{"id": "x"}]}), json.dumps({**good, "filters": "mots"}),
                  json.dumps({**good, "papers": good["papers"] * 2}),
+                 json.dumps({**good, "llm": good["llm"] * 2}), json.dumps({**good, "llm": {"id": "mistral"}}),
+                 json.dumps({**good, "llm": [{"id": "mistral", "on": True, "model": "un modèle"}]}),
                  json.dumps({**good, "papers": [{**good["papers"][0], "feeds": ["file:///etc/passwd"]}]})):
         said.clear()
         with open(config.PATH, "w", encoding="utf-8") as fh:
@@ -128,6 +136,126 @@ def test_damage():
     with open(config.PATH + ".abime", encoding="utf-8") as fh:
         assert fh.read() == '{\n"papers": [\n'
     console.log = LOG
+
+
+def test_voices():
+    """Les fournisseurs de modèles : Mistral seul au début, et un fichier d'avant marche tel quel."""
+    def told():
+        return [(one["id"], one["on"], one["model"], one["decider"]) for one in config.voices()]
+
+    fresh()
+    first = told()
+    assert first[0] == ("mistral", True, "ministral-14b-latest", "")
+    assert [one[0] for one in first] == ["mistral", "openai", "anthropic", "gemini", "openrouter"]
+    assert not any(one[1] or one[2] for one in first[1:]), "rien d'autre ne s'allume tout seul"
+
+    by_hand(llm=None, per_day=9)
+    before = on_disk()
+    assert "llm" not in before and told() == first and agent.per_day() == 9 and not config.fault()
+    assert on_disk() == before, "lire n'écrit rien"
+    config.adjust(llm=config.voices())
+    assert on_disk() == {**before, "llm": config.voices()}
+
+    # l'ordre du fichier fait la priorité ; ce que le programme ne connaît pas encore y reste
+    by_hand(llm=[{"id": "futur", "on": False, "model": "x", "neuf": 1},
+                 {"id": "openai", "on": True, "model": "gpt-x"}, {"id": "mistral", "on": False, "model": ""}])
+    assert told()[:3] == [("futur", False, "x", ""), ("openai", True, "gpt-x", ""), ("mistral", False, "", "")]
+    assert config.voices()[0]["neuf"] == 1
+    assert told()[3:] == [(name, False, "", "") for name in ("anthropic", "gemini", "openrouter")]
+
+    for change in ({"model": "un modèle"}, {"model": "x" * 201}, {"decider": "a\nb"}, {"decider": "<b>"},
+                   {"id": "../x"}, {"id": ""}):
+        assert "un modèle" in refusal(config.check_voice, {"id": "x", **change}) or "mal écrit" in refusal(
+            config.check_voice, {"id": "x", **change}), change
+    for model in ("ministral-14b-latest", "~auto/x", "openai/gpt-6.2:free", "models/a@001"):
+        assert not refusal(config.check_voice, {"id": "x", "model": model}), model
+    for text in ("", "45.4,4.4", "-33.9,151.2"):
+        assert not refusal(config.check_position, text), text
+    for text in ("45.4", "91,0", "0,181", "nan,0", "a,b", "1,2,3", "45,4,4,4"):
+        assert "Une position" in refusal(config.check_position, text), text
+
+
+def test_copies():
+    """Avant chaque changement, la version en place est gardée. On y revient, et on se ravise."""
+    fresh()
+    assert config.copies() == [] and config.current()
+    for count in range(1, 14):
+        config.adjust(per_day=count)
+        # sans attendre, deux versions auraient la même date sur un disque peu précis
+        os.utime(config.PATH, (count, count))
+    assert [data["per_day"] for _, data in config.copies()] == list(range(12, 2, -1)), "les dix dernières"
+    assert not os.path.exists(f"{config.PATH}.11")
+    before = config.copies()
+    config.adjust(per_day=13)
+    assert config.copies() == before, "ne rien changer ne garde rien"
+
+    stamp = next(stamp for stamp, data in before if data["per_day"] == 5)
+    config.go_back(stamp)
+    assert agent.per_day() == 5 and config.copies()[0][1]["per_day"] == 13, "on peut se raviser"
+    config.go_back(config.copies()[0][0])
+    assert agent.per_day() == 13
+    assert "n'est plus là" in refusal(config.go_back, 123)
+
+    # une copie abîmée ne se propose pas ; un fichier abîmé, lui, revient par là, et reste à côté
+    with open(config.PATH + ".2", "w", encoding="utf-8") as fh:
+        fh.write("{")
+    assert len(config.copies()) == 9
+    said, console.log = [], lambda line: said.append(line)
+    with open(config.PATH, "w", encoding="utf-8") as fh:
+        fh.write("[")
+    assert config.fault()
+    config.go_back(config.copies()[0][0])
+    console.log = LOG
+    assert not config.fault() and agent.per_day() == 5 and len(config.copies()) == 9
+    with open(config.PATH + ".abime", encoding="utf-8") as fh:
+        assert fh.read() == "["
+
+
+def test_unknown():
+    """Ce que le programme ne connaît pas se garde, se montre, et se change sans rien créer."""
+    fresh()
+    config.current()
+    extra = {"lampe": {"allumée": True, "force": 0.5, "couleurs": ["noir"], "vide": {}}, "note": None}
+    by_hand(lampe=extra["lampe"], cle_api="sk-0123456789", liste=[{"token": "secret"}], motif="sk-0123456789",
+            reseau={"mot_de_passe": "sesame"}, clavier="azerty", llm=[{"id": "openai", "on": False, "key": "k"}])
+    assert dict(config.others()) == {
+        ("lampe", "allumée"): True, ("lampe", "force"): 0.5, ("lampe", "couleurs"): ["noir"],
+        ("lampe", "vide"): {}, ("clavier",): "azerty"}
+    assert sorted(config.misplaced()) == ["cle_api", "liste", "llm", "motif", "reseau.mot_de_passe"]
+
+    before = on_disk()
+    config.adjust(per_day=2)
+    config.put("papers", dict(PAPER))
+    config.restore("papers")
+    assert on_disk() == {**before, "per_day": 2}, "un réglage n'en efface pas un autre"
+    config.amend({("lampe", "force"): 0.8, ("clavier",): "bépo"})
+    assert on_disk()["lampe"] == {**extra["lampe"], "force": 0.8} and on_disk()["clavier"] == "bépo"
+    for path in (("lampe", "absent"), ("absent",), ("clavier", "x"), ("absent", "x")):
+        assert "n'est plus dans le fichier" in refusal(config.amend, {path: 1}), path
+
+
+def test_secrets():
+    """Les clés sont dans `.env`, relu à chaque fois, et ces fichiers ne regardent que leur propriétaire."""
+    fresh()
+    os.environ.pop("ESSAI", None)
+    assert config.secret("ESSAI") == ""
+    with open(config.ENV, "w", encoding="utf-8") as fh:
+        fh.write("ESSAI=' a$b '\nAUTRE=\n")
+    assert (config.secret("ESSAI"), config.secret("AUTRE")) == ("a$b", "")
+    os.environ["ESSAI"] = "terminal"
+    assert config.secret("ESSAI") == "terminal"
+    del os.environ["ESSAI"]
+
+    config.adjust(per_day=2)
+    paths = [config.ENV, config.PATH, config.PATH + ".1"]
+    assert [stat.S_IMODE(os.stat(path).st_mode) for path in paths[1:]] == [0o600, 0o600]
+    for path in paths:
+        os.chmod(path, 0o644)
+    said, console.log = [], lambda line: said.append(line)
+    config.private()
+    config.private()
+    console.log = LOG
+    assert [stat.S_IMODE(os.stat(path).st_mode) for path in paths] == [0o600] * 3 and len(said) == 3
 
 
 def test_together():
