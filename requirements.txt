@@ -1,7 +1,7 @@
 pyserial>=3.5
 Pillow>=10.0
-mistralai>=2.10
-pydantic>=2.0
+mistralai>=2.10,<3
+pydantic>=2.0,<3
 python-dotenv>=1.0
 fonttools>=4.0
-Flask>=3.1
+Flask>=3.1,<4

@@ -102,7 +102,8 @@ def test_damage():
     said, console.log = [], lambda line: said.append(line)
     config.adjust(per_day=4)
     good = on_disk()
-    for text in ('{\n"papers": [\n', "[]", "{}", '"mot"', "", json.dumps({**good, "per_day": "mille"}),
+    # tous de tailles différentes : écrits coup sur coup, ils ont parfois la même date
+    for text in ('{\n"papers": [\n', "[]", "{ }", '"mot"', "", json.dumps({**good, "per_day": "mille"}),
                  json.dumps({**good, "papers": [{"id": "x"}]}), json.dumps({**good, "filters": "mots"}),
                  json.dumps({**good, "papers": good["papers"] * 2}),
                  json.dumps({**good, "papers": [{**good["papers"][0], "feeds": ["file:///etc/passwd"]}]})):

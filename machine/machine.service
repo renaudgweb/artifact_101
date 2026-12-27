@@ -1,6 +1,6 @@
 # La machine, éveillée au démarrage du Raspberry Pi et relancée si elle s'arrête.
-# À installer avec la commande du README (partie 6), qui remplace les mots en capitales
-# par le dossier du projet et le nom d'utilisateur.
+# Installé par `install.sh`, qui remplace les mots en capitales par le dossier du projet et le
+# nom d'utilisateur.
 
 [Unit]
 Description=Machine à artefacts

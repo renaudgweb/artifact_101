@@ -10,18 +10,52 @@ langue, qui invente. L'italique est celle des faits, tous vérifiables, avec leu
 
 ## 1. Installation
 
+**Ce qu'il faut** : un ordinateur sous Debian 12, Ubuntu 22.04, Linux Mint 21, Raspberry Pi OS, ou
+plus récent ; Internet ; un compte qui a les droits d'administrateur ; une clé de
+[Mistral](https://console.mistral.ai/), que l'installation demandera. L'imprimante peut attendre :
+sans elle, les fiches se lisent sur la page. Ni Windows ni macOS.
+
+Ouvrir un terminal, y coller cette ligne (Ctrl+Maj+V), puis Entrée :
+
 ```bash
+u=https://raw.githubusercontent.com/renaudgweb/artifact_101/main/install.sh; bash <(wget -nv -O- $u || curl -fsSL $u)
+```
+
+Le programme se range dans `~/artifact_101`. Tout ce qui manque s'installe, puis trois questions, où
+Entrée suffit pour passer : la clé, la ville (pour la météo), et si la machine doit vivre seule dès
+que l'ordinateur s'allume (partie 6).
+
+**La lancer** : « Machine à artefacts », dans le menu des applications, ou `bash launch.sh` dans son
+dossier. Sa page s'ouvre dans le navigateur, et la machine vit tant que la fenêtre du terminal reste
+ouverte. Avec un autre port série : `bash launch.sh -d /dev/ttyUSB1`.
+
+**La mettre à jour**, réparer l'installation, donner plus tard la clé ou la ville : coller de nouveau
+la même ligne. Ce qui est en place n'est pas refait. Les réglages, la mémoire, les images et les
+services déjà installés ne sont jamais écrasés ; un fichier du programme modifié sur place non plus :
+s'il gêne la mise à jour, elle s'arrête et le dit.
+
+**Depuis un ZIP ou une clé USB** : `bash install.sh` dans le dossier du programme l'installe là où il
+est. Le ranger d'abord à sa place définitive.
+
+**La retirer** : arrêter et désactiver ses services s'il y en a (partie 6), puis supprimer son dossier,
+qui contient aussi ses fiches, et
+`~/.local/share/applications/machine-a-artefacts.desktop`.
+
+### À la main
+
+```bash
+sudo apt install python3-venv fonts-dejavu-core fonts-dejavu-extra
+sudo usermod -aG dialout $USER     # accès au port série, puis redémarrer
 python3 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
-sudo apt install fonts-dejavu-core fonts-dejavu-extra
-sudo usermod -aG dialout $USER     # accès au port série, puis se reconnecter
+python -m machine.first_run        # la clé, la ville, puis une vérification
 ```
 
 Les polices des fiches sont dans `machine/fonts/` ; DejaVu ne sert qu'aux symboles (∅ ∑ ↺).
 
-Les commandes qui interrogent Mistral lisent leurs réglages dans un fichier `.env` à la
-racine, un par ligne :
+La clé et la ville sont gardées dans un fichier `.env`, à la racine. Pour en changer, le corriger
+dans un éditeur de texte :
 
 ```
 MISTRAL_API_KEY=…
@@ -34,6 +68,7 @@ Sans lui, tout fonctionne, sauf qu'elle ne voit pas le ciel.
 ## 2. Vérifier que l'imprimante répond
 
 ```bash
+cd ~/artifact_101 && source venv/bin/activate
 python TM_88/tm88.py --etat
 ```
 
@@ -54,7 +89,8 @@ Une fiche mesure environ 35 cm et sort en 45 secondes à 38400 bauds.
 
 ## 4. Utiliser le projet
 
-Toutes les commandes se lancent depuis la racine du projet, environnement activé.
+Toutes les commandes se lancent depuis la racine du projet, environnement activé
+(`source venv/bin/activate`).
 
 | Commande | Effet |
 |---|---|
@@ -66,6 +102,7 @@ Toutes les commandes se lancent depuis la racine du projet, environnement activ�
 | `python -m machine.memory` | les dernières fiches ; `--bilan` les compte |
 | `python -m machine.senses` | ce que la machine perçoit en ce moment |
 | `python -m machine.facts` | ce qu'elle pourrait affirmer en ce moment |
+| `python -m machine.first_run` | demande la clé et la ville si elles manquent, vérifie l'installation |
 | `python -m machine.news` | les nouvelles qu'elle a lues, et l'état de chaque journal |
 | `python -m machine.calibration --imprimer` | mire : densités, traits, corps de texte |
 
@@ -73,7 +110,8 @@ Chaque commande s'explique avec `--aide`. Celles qui impriment acceptent `-d/--p
 `-b/--vitesse`. `make_card.py --seuil` règle la graisse des lettres, `--oublier` laisse
 la mémoire de la machine intacte.
 
-Les contrôles se lancent sans imprimante, sans réseau et sans Mistral :
+Les contrôles se lancent sans imprimante, sans réseau et sans Mistral (celui de l'installation prend
+une vingtaine de secondes) :
 
 ```bash
 for controle in tests/test_*.py; do python -m "tests.$(basename "$controle" .py)"; done
@@ -168,29 +206,18 @@ refuse les visites venues d'un autre site, mais ne doit jamais être ouverte sur
 
 ## 6. La laisser vivre seule
 
-Sur le Raspberry Pi, un service éveille la machine au démarrage et la relance une minute
-après un arrêt imprévu. À installer depuis la racine du projet, une fois l'imprimante et le
-fichier `.env` vérifiés :
+Un service éveille la machine au démarrage de l'ordinateur et la relance une minute après un arrêt
+imprévu. Sa page a le sien, indépendant : l'un peut s'arrêter sans l'autre. L'installation propose
+les deux, ainsi que d'ouvrir la page à toute la maison, à l'adresse
+`http://<nom de l'ordinateur>.local:8000`. Pour les ajouter plus tard, la relancer (partie 1).
 
-```bash
-sed "s|RACINE|$PWD|; s|QUI|$USER|" machine/machine.service | sudo tee /etc/systemd/system/machine.service
-sudo systemctl enable --now machine
-```
-
-Sa page a son propre service, facultatif et indépendant : l'une peut s'arrêter sans l'autre.
-
-```bash
-sed "s|RACINE|$PWD|; s|QUI|$USER|" machine/machine-web.service | sudo tee /etc/systemd/system/machine-web.service
-sudo systemctl enable --now machine-web
-```
-
-Elle s'ouvre alors à toute la maison, à l'adresse `http://<nom du Raspberry Pi>.local:8000`.
+Une fois en place, l'installation n'y touche plus, sauf pour les relancer après une mise à jour.
 
 | Commande | Effet |
 |---|---|
 | `journalctl -u machine -f` | suivre ce qu'elle fait ; Ctrl-C pour cesser de regarder, elle continue |
-| `sudo systemctl restart machine` | la relancer, après une mise à jour du programme ou du `.env` |
-| `sudo systemctl stop machine` | l'arrêter jusqu'au prochain démarrage du Raspberry Pi |
+| `sudo systemctl restart machine` | la relancer, après un changement dans `.env` |
+| `sudo systemctl stop machine` | l'arrêter jusqu'au prochain démarrage de l'ordinateur |
 
 Pour la page, les mêmes commandes avec `machine-web`.
 
@@ -203,7 +230,7 @@ sudo systemctl disable --now machine machine-web    # désactiver : arrêt, et p
 systemctl is-enabled machine machine-web            # enabled : activé ; disabled : désactivé
 ```
 
-Au démarrage, la machine attend que le Raspberry Pi ait reçu l'heure du réseau, pour ne pas
+Au démarrage, la machine attend que l'ordinateur ait reçu l'heure du réseau, pour ne pas
 imprimer une fausse date. `timedatectl` dit s'il est à l'heure et dans le bon fuseau ; sinon,
 `sudo timedatectl set-timezone Europe/Berlin`.
 
@@ -265,7 +292,8 @@ d'en publier une image.
 
 | Message | À vérifier |
 |---|---|
-| `Port série … inutilisable` | adaptateur USB débranché, mauvais port (`-d`), utilisateur absent du groupe `dialout` |
+| `Installation arrêtée` | la raison suit ; corriger, puis coller de nouveau la même ligne. Le détail est dans `install.log` |
+| `Port série … inutilisable` | adaptateur USB débranché, mauvais port (`-d`), ordinateur pas redémarré depuis l'installation, utilisateur absent du groupe `dialout` |
 | `Pas de réponse valide` | imprimante éteinte, câble (croisé, dit null-modem), vitesse (`-b`) |
 | `Capot ouvert`, `Plus de papier` | refermer le capot, changer le rouleau |
 | `L'imprimante signale une erreur` | voyant ERROR : éteindre puis rallumer l'imprimante |
@@ -273,6 +301,7 @@ d'en publier une image.
 | `l'adresse … est déjà prise` | la page est déjà ouverte ailleurs, peut-être par son service ; en choisir une autre (`-a 127.0.0.1:8001`) |
 | `Une machine tourne déjà` | le service est en marche ; `sudo systemctl stop machine` avant de la lancer à la main |
 | `No module named 'machine'` | commande lancée hors de la racine du projet |
+| `MISTRAL_API_KEY introuvable` | pas encore de clé : relancer l'installation, elle la demandera |
 | `le serveur a répondu 401` ou `403` | clé Mistral fausse, ou modèle absent de l'abonnement (`-m`) |
 
 Une fiche qui n'a pas pu sortir reste en mémoire, marquée « non imprimée ». Après une
@@ -285,7 +314,10 @@ Seul `TM_88/tm88.py`, utilisé directement, ne connaît pas cette file d'attente
 ## Où se trouve quoi
 
 ```
+install.sh         l'installer, la mettre à jour
+launch.sh          l'éveiller et ouvrir sa page
 machine/           le programme
+  first_run.py       demander la clé et la ville, vérifier l'installation
   agent.py           la boucle autonome
   web.py             sa page, avec templates/ et static/
   make_card.py       composer et imprimer une fiche
@@ -300,15 +332,15 @@ machine/           le programme
   field_note.py      composer l'image, avec illustration.py et fonts/
   printer.py         l'envoyer à l'imprimante
   console.py         l'aide et les pannes, en français
-  machine.service    son éveil au démarrage du Raspberry Pi
+  machine.service    son éveil au démarrage de l'ordinateur
   machine-web.service   l'ouverture de sa page, de même
 tests/             les contrôles
 TM_88/tm88.py      le pilote de l'imprimante
 sample_artifact.json   la fiche d'exemple
 ```
 
-La machine crée à côté, hors de git : `artifacts.db` (sa mémoire), `art/` (ses images) et
-`config.json` (ses réglages). `.env` n'y est pas non plus : ils sont propres à chaque machine.
+À côté, hors de git, car propres à chaque machine : `artifacts.db` (sa mémoire), `art/` (ses images),
+`config.json` (ses réglages), `.env` (sa clé et sa ville), `venv/` et `install.log`.
 
 ## Licence
 

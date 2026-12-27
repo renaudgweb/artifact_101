@@ -1,6 +1,6 @@
 # La page de la machine, ouverte au démarrage du Raspberry Pi, à côté de `machine.service`.
-# À installer avec la commande du README (partie 6), qui remplace les mots en capitales
-# par le dossier du projet et le nom d'utilisateur.
+# Installé par `install.sh`, qui remplace les mots en capitales par le dossier du projet et le
+# nom d'utilisateur.
 
 [Unit]
 Description=Page de la machine à artefacts
