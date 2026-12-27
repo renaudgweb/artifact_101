@@ -137,7 +137,7 @@ def main():
         assert b"\x1d*" not in port.received, word
 
     # une autre fiche s'imprime : celle-ci attend qu'elle ait fini
-    token = os.open("TM_88", os.O_RDONLY)
+    token = os.open(printer.__file__, os.O_RDONLY)
     fcntl.flock(token, fcntl.LOCK_EX)
     port = FakePort(*READY, *READY)
     second = threading.Thread(target=send, args=(path, port))

@@ -78,7 +78,7 @@ Si l'on passe la question à l'installation, elle prend la météo de Saint-Éti
 
 ```bash
 cd ~/artifact_101 && source venv/bin/activate
-python TM_88/tm88.py --etat
+tm88 --etat
 ```
 
 Réponse attendue : `Contrôle de flux : dsr`, puis « non » partout.
@@ -326,7 +326,7 @@ impression interrompue il n'y a rien à faire : la suivante remet l'imprimante e
 avant de commencer.
 
 Deux impressions lancées en même temps ne se mélangent pas : la seconde attend son tour.
-Seul `TM_88/tm88.py`, utilisé directement, ne connaît pas cette file d'attente.
+Seule la commande `tm88`, utilisée directement, ne connaît pas cette file d'attente.
 
 ## Où se trouve quoi
 
@@ -347,12 +347,11 @@ machine/           le programme
   senses.py          percevoir le ciel, la lune, son corps
   memory.py          retenir les fiches, le journal, les nouvelles
   field_note.py      composer l'image, avec illustration.py et fonts/
-  printer.py         l'envoyer à l'imprimante
+  printer.py         l'envoyer à l'imprimante, par la bibliothèque tm88
   console.py         l'aide et les pannes, en français
   machine.service    son éveil au démarrage de l'ordinateur
   machine-web.service   l'ouverture de sa page, de même
 tests/             les contrôles
-TM_88/tm88.py      le pilote de l'imprimante
 sample_artifact.json   la fiche d'exemple
 ```
 

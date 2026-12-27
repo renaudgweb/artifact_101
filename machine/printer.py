@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-Envoi d'une image à l'Epson TM-T88III, en réutilisant tm88.py comme bibliothèque.
+Envoi d'une image à l'Epson TM-T88III, par la bibliothèque `tm88`.
 
-`TM_88/tm88.py` pilote l'imprimante en ESC/POS par le port série : on ne le
-modifie pas, on importe sa classe `Imprimante`.
+Installée depuis PyPI, elle pilote l'imprimante en ESC/POS par le port série : on
+importe sa classe `Imprimante`.
 
 Une liaison série accepte les octets même quand personne n'écoute. L'état est
 donc demandé avant et après l'envoi : sans cela, une fiche envoyée à une
@@ -17,16 +17,11 @@ où il y a le moins de noir. Spécification Epson du TM-T88III, § 1.1 et 3.
 """
 import fcntl
 import os
-import sys
-import termios
 
 from PIL import Image, ImageChops
+from tm88 import BANDE, ESC, GS, LARGEUR, ErreurImprimante, Imprimante
 
-from machine import ROOT, console
-
-sys.path.insert(0, os.path.join(ROOT, "TM_88"))
-
-from tm88 import BANDE, ESC, GS, LARGEUR, ErreurImprimante, Imprimante  # noqa: E402
+from machine import console
 
 DEFAULT_DEVICE = "/dev/ttyUSB0"
 DEFAULT_BAUD = 38400         # doit suivre les interrupteurs DIP de l'imprimante
@@ -97,9 +92,10 @@ def print_image(path, device=DEFAULT_DEVICE, baud=DEFAULT_BAUD):
     resync = bytes(BANDE * LARGEUR // 8) + ESC + b"@"
 
     size = len(resync) + page.width // 8 * page.height
-    # deux fiches envoyées à la fois se mélangeraient. Le dossier du pilote sert de
-    # jeton : la seconde attend que la première le rende, même d'un autre programme
-    token = os.open(os.path.join(ROOT, "TM_88"), os.O_RDONLY)
+    # deux fiches envoyées à la fois se mélangeraient. Ce fichier-ci sert de jeton : la
+    # seconde attend que la première le rende, même d'un autre programme. La racine et
+    # `machine/` sont déjà les jetons de `agent.py` et de `config.py`
+    token = os.open(__file__, os.O_RDONLY)
     try:
         try:
             fcntl.flock(token, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -119,9 +115,7 @@ def print_image(path, device=DEFAULT_DEVICE, baud=DEFAULT_BAUD):
                        + bytes(b ^ 0xFF for b in columns.tobytes()) + GS + b"/\x00")
             p.coupe()
             _check_state(p)
-    except (OSError, termios.error) as exc:
-        # termios.error n'hérite pas d'OSError : pyserial la laisse passer quand
-        # l'adaptateur USB est débranché en plein envoi
+    except OSError as exc:       # dont l'adaptateur USB débranché en plein envoi
         raise ErreurImprimante(
             f"Port série {device} inutilisable : adaptateur USB "
             "branché ? utilisateur dans le groupe dialout ?") from exc
