@@ -7,12 +7,14 @@ main ne vaudraient rien. Tout ce qu'une fiche affirme vient donc d'ici, déjà
 rédigé, et s'imprime tel quel avec sa source :
 
     l'instant            ce que mesure `senses.py`, mis en phrases
+    les nouvelles        des titres de presse, lus par `news.py`, avec leur date, sauf
+                         ceux qu'écartent les mots de `config.py`
     un jour comme lui    l'éphéméride de Wikipédia
     le mot géant         son étymologie, au Wiktionnaire
     `facts.json`         des faits et des citations vérifiés un par un
 
-Le modèle choisit de quoi partir, il ne réécrit rien. Sans réseau, il reste la
-première ligne et la dernière.
+Le modèle choisit de quoi partir, il ne réécrit rien. Sans réseau, il reste l'instant,
+les nouvelles déjà lues et `facts.json`.
 
     python -m machine.facts             # ce que la machine pourrait affirmer maintenant
 """
@@ -20,12 +22,15 @@ import json
 import os
 import random
 import re
+import textwrap
 import urllib.parse
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timedelta
+from itertools import cycle, islice, zip_longest
+from unicodedata import normalize
 
-from machine import console, senses
-from machine.field_note import span
+from machine import config, console, memory, news, senses
+from machine.field_note import HOLLOW, span
 
 PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "facts.json")
 MONTHS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août",
@@ -224,6 +229,98 @@ def etymology(word):
 
 
 # --------------------------------------------------------------------------
+# les nouvelles
+# --------------------------------------------------------------------------
+
+def roots(text):
+    """Les mots d'un texte, réduits à ce qui ne change pas : « gelée » vaut « gelés »."""
+    words = [w for w in re.findall(r"\w{4,}", text.lower()) if w not in HOLLOW]
+    return {re.sub(r"[^a-z]", "", normalize("NFD", w)).rstrip("esx")[:5] for w in words} - {""}
+
+
+def _alike(one, other):
+    """Vrai si deux titres, réduits à leurs racines, racontent la même chose."""
+    shared = len(one & other)
+    return one == other or shared >= 3 and 2 * shared >= min(len(one), len(other))
+
+
+def _watched(one, row):
+    """Ce qu'une liste de mots regarde dans une nouvelle."""
+    parts = ("title", "summary", "rubrics") if one["where"] == "all" else ("title",)
+    return config.fold("\n".join(row[part] for part in parts))
+
+
+def refused(row, filters):
+    """La liste et le mot qui écartent une nouvelle, ou None."""
+    for one in filters:
+        if one["on"]:
+            text = _watched(one, row)
+            for word in one["words"]:
+                key, pattern = config.pattern(word)
+                if key in text and pattern.search(text):
+                    return one["name"], word
+    return None
+
+
+def sift(rows, one):
+    """Ce que chaque mot d'une liste reconnaît parmi ces nouvelles : {mot: rangs}. Même les
+    mots en pause, pour savoir ce qu'ils arrêteraient."""
+    texts, stopped = [_watched(one, row) for row in rows], {}
+    for word in (*one["words"], *one["off"]):
+        key, pattern = config.pattern(word)
+        stopped[word] = {i for i, text in enumerate(texts) if key in text and pattern.search(text)}
+    return stopped
+
+
+def _dated(name, row):
+    """D'où vient une nouvelle, et quand. Sans date, on dit quand on l'a lue."""
+    when = datetime.fromisoformat(row["published"] or row["seen"])
+    return (f"{name}, {'' if row['published'] else 'lu le '}{day_name(when)} à "
+            f"{when.hour} h {when.minute:02}")
+
+
+def headlines(count, avoid=()):
+    """Des nouvelles à affirmer, une sur deux venue de la région (`config.SCOPES`). Celles
+    que racontent plusieurs journaux ne comptent qu'une fois."""
+    papers, filters = {one["id"]: one for one in config.papers() if one["on"]}, config.filters()
+    rows = [(datetime.fromisoformat(row["published"] or row["seen"]), row)
+            for row in memory.news() if row["paper"] in papers]
+    shelves = {}
+    for when, row in rows:
+        # hors ligne tout vieillit ensemble, et reste ; un journal qui s'est tu s'efface
+        if when > rows[0][0] - timedelta(days=7):
+            shelves.setdefault(row["paper"], []).append(row)
+
+    hands = {}
+    for name, shelf in shelves.items():
+        # un titre de chaque journal à tour de rôle, parmi ses huit derniers
+        hand = list(islice((row for row in shelf if not refused(row, filters)), 8))
+        hands.setdefault(papers[name]["scope"], []).append(random.sample(hand, len(hand)))
+    piles = {scope: iter([row for turn in zip_longest(*random.sample(held, len(held)))
+                          for row in turn if row]) for scope, held in hands.items()}
+
+    chosen, told = [], [roots(text) for text in avoid]
+    shares = {scope: share for scope, (*_, share) in config.SCOPES.items()}
+    turns = [scope for i in range(max(shares.values())) for scope in shares if shares[scope] > i]
+    turns = islice(cycle(turns), random.randrange(len(turns)), None)
+    while piles and len(chosen) < count:
+        scope = next(turns)
+        for row in piles.get(scope, ()):
+            words = roots(row["title"])
+            if not any(_alike(words, other) for other in told):
+                told.append(words)
+                summary = textwrap.shorten(row["summary"], 220, placeholder="…")
+                again = config.fold(summary).startswith(config.fold(row["title"].rstrip(".…")))
+                chosen.append({"text": row["title"], "url": row["url"],
+                               "source": _dated(papers[row["paper"]]["name"], row),
+                               "summary": "" if again else summary})
+                break
+        else:
+            piles.pop(scope, None)
+    return chosen
+
+
+# --------------------------------------------------------------------------
 # le choix
 # --------------------------------------------------------------------------
 
@@ -244,16 +341,21 @@ def gather(context, avoid=()):
     here += ["nuit"] * (not 360 <= now < 1260) + ["minuit"] * (now < 60)
     here += ["neuf heures"] * (1260 <= now < 1320)
 
+    senses.attempt("l'actualité", news.refresh, None)
+    fresh = headlines(8, avoid)
+    # les nouvelles passent devant ; s'il n'y en a pas, le reste reprend toute la place
+    few = 2 if len(fresh) > 4 else 4
+
     known = [fact for fact in collection() if fact["text"] not in avoid]
     random.shuffle(known)
     apt = [fact for fact in known if any(w in fact["text"].lower() for w in here)][:3]
-    known = apt + [fact for fact in known if fact not in apt][:6]
+    known = (apt + [fact for fact in known if fact not in apt][:6])[:3 if few == 2 else None]
     live = measured(context)
     past = senses.attempt("l'éphéméride", lambda: that_day(today), [])
     past = [fact for fact in past if fact["text"] not in avoid]
     old = senses.attempt("le calendrier", lambda: republican_day(today), [])
-    return (random.sample(live, min(4, len(live))) + random.sample(past, min(4, len(past)))
-            + old + known)
+    return (fresh + random.sample(live, min(few, len(live)))
+            + random.sample(past, min(few, len(past))) + old + known)
 
 
 def main():

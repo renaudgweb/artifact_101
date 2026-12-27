@@ -3,6 +3,7 @@
 {% if fact %}
 <{{ tag }} class="vrai">
   <p>{% if fact.figure %}<b>{{ fact.figure|fr }}</b> {% endif %}{{ fact.text|fr }}</p>
+  {% if fact.summary %}<p><small>{{ fact.summary|fr }}</small></p>{% endif %}
   <cite>{% if fact.url %}<a href="{{ fact.url }}" rel="noreferrer">{{ fact.source|fr }}</a>{% else %}{{ fact.source|fr }}{% endif %}</cite>
 </{{ tag }}>
 {% endif %}
@@ -24,4 +25,29 @@
   <img src="{{ url_for('picture', artifact_id=card.id) }}" width="{{ card.width }}" height="{{ card.height }}" loading="lazy"
        alt="Fiche nº {{ card.id }}{% if card.word %}, le mot {{ card.word }}{% endif %}">
 </a>
+{% endmacro %}
+
+{# des titres de presse, les premiers en vue et les autres repliés ; ceux qu'un mot arrête
+   disent lequel #}
+{% macro titles(rows, shown=6) %}
+{% for part in (rows[:shown], rows[shown:]) if part %}
+{% if loop.index == 2 %}<details><summary>Et {{ part|length }} de plus</summary>{% endif %}
+<ul class="titres">
+{% for item in part %}
+  {% set row, name, word = (item, '', '') if item.url is defined else item %}
+  <li><a href="{{ row.url }}" rel="noreferrer">{{ row.title|fr }}</a>{% if word %} <small>{{ ('à cause de « ' ~ word ~ ' »' ~ (', ' ~ name if name))|fr }}</small>{% endif %}</li>
+{% endfor %}
+</ul>
+{% if loop.index == 2 %}</details>{% endif %}
+{% endfor %}
+{% endmacro %}
+
+{# ce qu'on a lu d'un journal, tel qu'elle s'en servirait #}
+{% macro sorting(found) %}
+<h3>{% if found.fit %}{{ found.fit|length }} qu’elle peut dire{% else %}Rien qu’elle puisse dire{% endif %}</h3>
+{{ titles(found.fit) }}
+{% if found.stopped %}
+<h3>{{ found.stopped|length }} qu’un mot arrête</h3>
+{{ titles(found.stopped) }}
+{% endif %}
 {% endmacro %}

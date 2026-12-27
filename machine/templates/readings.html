@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% import "pieces.html" as p %}
+{# ce qui met en pause, ou fait reprendre #}
+{% macro switch(shelf, one, stop, go) %}
+<form method="post" action="{{ url_for('pause', shelf=shelf, identifier=one.id) }}"><button class="petit" name="marche" value="{{ 0 if one.on else 1 }}" aria-label="{{ (stop if one.on else go)|capitalize }} : {{ one.name }}">{{ stop if one.on else go }}</button></form>
+{% endmacro %}
+{% block title %}Ses lectures{% endblock %}
+{% block main %}
+<header class="tete">
+  <h1>Ses lectures</h1>
+  {% if wrong %}<p role="alert">{{ ('config.json ne se lit pas (' ~ wrong ~ '). Elle s\'en tient à la dernière configuration lisible, et rien ne peut être retenu. Répare le fichier, ou')|fr }} <a href="{{ url_for('origin', shelf='journaux') }}">repars de l’origine</a>.</p>
+  {% elif told %}<p role="status">{{ told|fr }}</p>{% endif %}
+  {% if kept %}<p>Elle garde {{ kept }} titres de presse et peut en dire {{ fit }}. Les mots écartés arrêtent les autres.</p>
+  {% else %}<p>Elle n’a encore aucun titre de presse. Les premiers arrivent dès qu’un journal répond.</p>{% endif %}
+</header>
+
+<section class="journaux" aria-labelledby="journaux">
+  <h2 id="journaux">Les journaux</h2>
+  <p>Plus un journal est grand, plus elle a de titres à lui prendre. Plus il est loin de la marge, plus il parle de loin.</p>
+  {% for scope, (_, label, _) in scopes.items() %}
+  <div class="portee" style="--loin: {{ loop.index0 / (scopes|length - 1 or 1) }}">
+    <h3>{{ label }}</h3>
+    {% set here = papers|selectattr('scope', 'equalto', scope)|list %}
+    {% if here %}
+    <ul>
+    {% for one in here %}
+      <li{% if not one.on %} class="pause"{% endif %} style="--poids: {{ one.weight if one.on else 0 }}">
+        <a class="nom" href="{{ url_for('paper', identifier=one.id) }}">{{ one.name|fr }}</a>
+        <small>
+        {%- if not one.on %}en pause, {{ one.kept }} titres en réserve
+        {%- elif one.failures %}ne répond pas{{ ', ' ~ one.failures ~ ' essais' if one.failures > 1 }}{% if one.due %}, le prochain vers {{ one.due|fr }}{% endif %}
+        {%- elif one.kept %}{{ one.fit }} titres sur {{ one.kept }}{% if one.due %}, relu vers {{ one.due|fr }}{% endif %}
+        {%- else %}pas encore lu{% endif -%}
+        </small>
+        {{ switch('journaux', one, 'mettre en pause', 'reprendre') }}
+      </li>
+    {% endfor %}
+    </ul>
+    {% else %}<p>Aucun.</p>{% endif %}
+  </div>
+  {% endfor %}
+  <p class="gestes"><a href="{{ url_for('paper') }}">Ajouter un journal</a> <a href="{{ url_for('origin', shelf='journaux') }}">Revenir aux journaux d’origine</a></p>
+</section>
+
+{{ p.fact(seeds[0]) }}
+
+<section class="ecartes" aria-labelledby="mots">
+  <h2 id="mots">Les mots écartés</h2>
+  <p>Un titre qui contient l’un d’eux ne devient jamais un fait. Plus un mot est grand, plus il arrête de titres en ce moment.</p>
+  {% for one in lists %}
+  <div class="liste{{ ' pause' if not one.on }}">
+    <h3><a href="{{ url_for('words', identifier=one.id) }}">{{ one.name|fr }}</a></h3>
+    <div class="etat-liste"><small>{{ one.count }} titres {{ 'arrêtés' if one.on else 'qu’elle arrêterait' }}</small> {{ switch('mots', one, 'mettre en pause', 'reprendre') }}</div>
+    <p class="nuee">
+    {% for word in one.words %}{% set weight = (one.stopped[word] / most) ** 0.5 %}<span{{ ' class="fort"'|safe if weight > 0.4 }} style="--poids: {{ weight }}">{{ word|fr }}</span> {% endfor %}
+    {% for word in one.off %}<del>{{ word|fr }}</del> {% endfor %}
+    {% if not one.words and not one.off %}Elle est vide.{% endif %}
+    </p>
+  </div>
+  {% endfor %}
+  <p class="gestes"><a href="{{ url_for('words') }}">Ajouter une liste</a> <a href="{{ url_for('origin', shelf='mots') }}">Revenir aux mots d’origine</a></p>
+</section>
+
+{{ p.fact(seeds[1]) }}
+{% endblock %}

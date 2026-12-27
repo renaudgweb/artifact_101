@@ -11,8 +11,8 @@
 <body data-pause="{% block pause %}30{% endblock %}">
 <a class="saut" href="#contenu">Aller au contenu</a>
 <nav aria-label="Les pages">
-{% for name, label in (('roll', 'Le rouleau'), ('journal', 'Le journal'), ('character', 'Son caractère')) %}
-  <a href="{{ url_for(name) }}"{% if request.endpoint == name %} aria-current="page"{% endif %}>{{ label }}</a>
+{% for name, label in (('roll', 'Le rouleau'), ('journal', 'Le journal'), ('readings', 'Ses lectures'), ('character', 'Son caractère')) %}
+  <a href="{{ url_for(name) }}"{% if request.endpoint == name %} aria-current="page"{% elif name == 'readings' and request.path.startswith('/lectures') %} aria-current="true"{% endif %}>{{ label }}</a>
 {% endfor %}
 </nav>
 <main id="contenu">

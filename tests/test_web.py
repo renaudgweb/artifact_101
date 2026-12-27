@@ -5,14 +5,15 @@ faite pour l'occasion.
 
     python -m tests.test_web
 """
+import json
 import os
 import re
 import tempfile
 import time
 from types import SimpleNamespace
 
-from machine import (agent, console, decider, facts, field_note, generator, memory,
-                     printer, senses, web)
+from machine import (agent, config, console, decider, facts, field_note, generator, memory,
+                     news, printer, senses, web)
 
 HOME = "http://localhost"
 
@@ -27,14 +28,154 @@ def settled(client):
     raise AssertionError("le travail ne finit pas")
 
 
+def readings(client, ok):
+    """Ses lectures : on ajoute, on essaie, on met en pause, on retire, et tout se retient."""
+    def post(path, code=302, **data):
+        page = client.post("/lectures" + path, data=data, headers=ok)
+        assert page.status_code == code, (path, page.status_code, page.text)
+        return re.sub("[\u202f\u00a0]", " ", page.text)
+
+    def item(title, number):
+        return {"url": f"https://a.example/essai/{number}", "title": title, "summary": "", "rubrics": "",
+                "published": None}
+
+    def named(kind):
+        return [one["name"] for one in config.current()[kind]]
+
+    looked = []
+    trial = {"url": "https://a.example/rss", "items": [item("<i>Une digue</i>", 1), item("Un procès.", 2)],
+             "read": 3, "fault": "", "feeds": []}
+    answer = [trial]
+    news.peek = lambda urls: looked.append(urls) or [{**one, "url": url} for one, url in zip(answer, urls)]
+    form = {"nom": " La  Vigie ", "portee": "local", "minutes": "90", "flux": "a.example/rss"}
+
+    page = client.get("/lectures").text
+    assert all(name in page for name in ("Le Monde", "France 24", "Les drames", "bombard*", "l’édito"))
+    assert "3 titres sur 3" in page, "RFI a ses trois phares"
+
+    # essayer montre ce qu'elle en ferait, sans rien retenir
+    page = post("/journaux/nouveau", 200, **form, essayer="1")
+    assert looked == [["https://a.example/rss"]] and "La Vigie" not in named("papers")
+    assert "&lt;i&gt;Une digue" in page and "<i>" not in page and "3 titres lus" in page
+    assert re.search(r"Un procès\.</a> <small>à cause de « procès », Les drames", page), page
+    assert 'value="La Vigie"' in page and 'value="90"' in page, "la saisie reste"
+
+    # une page web au lieu d'un flux : elle propose celui qu'elle annonce, et le prend
+    answer[0] = {**trial, "items": [], "fault": "ce n'est pas un flux RSS", "feeds": ["https://a.example/fil"]}
+    page = post("/journaux/nouveau", 200, **form, essayer="1")
+    pick = re.search(r'name="prendre" value="([^"]+)"', page)[1]
+    answer[0] = trial
+    assert ">https://a.example/fil</textarea>" in post("/journaux/nouveau", 200, **form, prendre=pick)
+
+    # une saisie fausse s'explique, et ne lit rien
+    looked.clear()
+    for wrong, why in (({"nom": ""}, "Il faut un nom"), ({"nom": "le monde"}, "existe déjà"),
+                       ({"minutes": "5"}, "15 à 1"), ({"minutes": "vite"}, "15 à 1"), ({"flux": ""}, "l’adresse"),
+                       ({"flux": "file:///etc/passwd"}, "n’est pas une adresse"),
+                       ({"flux": "javascript:alert(1)"}, "n’est pas une adresse"),
+                       ({"flux": "https://www.lemonde.fr/rss/une.xml"}, "lit déjà"), ({"portee": "lune"}, "local")):
+        page = post("/journaux/nouveau", 422, **{**form, **wrong}, retenir="1")
+        assert 'role="alert"' in page and why in page, (wrong, page)
+    assert not looked and len(named("papers")) == 6
+
+    # un flux muet n'est pas retenu en silence, mais on peut insister : elle est peut-être hors ligne
+    answer[0] = {**trial, "items": [], "fault": "injoignable"}
+    page = post("/journaux/nouveau", 422, **form, retenir="1")
+    assert "Retenir quand même" in page and "injoignable" in page and len(named("papers")) == 6
+    post("/journaux/nouveau", **form, quand_meme="1")
+    assert config.papers()[-1] == {"id": "la_vigie", "name": "La Vigie", "scope": "local", "minutes": 90,
+                                   "on": True, "feeds": ["https://a.example/rss"]}
+
+    # le renommer garde ses nouvelles et ne relit pas un flux connu ; un flux de plus se vérifie
+    memory.keep_news("la_vigie", [item("Une digue.", 1)], 60)
+    looked.clear()
+    answer[0] = trial
+    post("/journaux/la_vigie", **{**form, "nom": "La Hune"}, retenir="1")
+    assert looked == [[]] and named("papers")[-1] == "La Hune"
+    assert "Une digue." in client.get("/lectures/journaux/la_vigie").text
+    post("/journaux/la_vigie", **{**form, "nom": "La Hune", "flux": "a.example/rss\nhttps://b.example/rss"}, retenir="1")
+    assert looked[1:] == [["https://b.example/rss"]] and len(config.papers()[-1]["feeds"]) == 2
+
+    # en pause, elle ne dit plus rien de lui mais garde tout ; deux clics ne la réveillent pas
+    for _ in range(2):
+        post("/journaux/la_vigie/pause", marche="0")
+    assert not config.papers()[-1]["on"] and "Une digue." not in {f["text"] for f in facts.headlines(99)}
+    assert "en pause, 1 titres" in client.get("/lectures").text
+    post("/journaux/la_vigie/pause", marche="1")
+    assert "Une digue." in {fact["text"] for fact in facts.headlines(99)}
+
+    # retirer se confirme : la question ne retire rien
+    page = client.get("/lectures/journaux/la_vigie/retirer").text
+    assert "Retirer La Hune" in page and len(named("papers")) == 7
+    post("/journaux/la_vigie/retirer")
+    assert len(named("papers")) == 6 and "la_vigie" not in {row["paper"] for row in memory.news()}
+    assert client.get("/lectures/journaux/la_vigie").status_code == 404
+
+    # les mots : corriger, mettre en pause, ajouter d'un coup, sans doublon
+    post("/mots/nouvelle", nom="Les plantes", ou="title", ajout="fougère, lys ; FOUGERE\n mousse*,,")
+    one = config.filters()[-1]
+    assert (one["words"], one["off"]) == (["fougère", "lys", "mousse*"], [])
+    data = {"nom": "Les plantes", "ou": "all", "avant": ["fougère", "lys", "mousse*"], "ajout": "phare"}
+    post("/mots/les_plantes", **data, mot=["fougères", "lys", "mousse*"], actif=["0", "2"])
+    one = config.filters()[-1]
+    assert (one["words"], one["off"], one["where"]) == (["fougères", "mousse*", "phare"], ["lys"], "all")
+    page = client.get("/lectures").text
+    assert "<del>lys</del>" in page and "0 titres sur 3" in page, "« phare » arrête RFI, tout de suite"
+    assert "Un phare" in client.get("/lectures/mots/les_plantes").text
+
+    # un mot vidé se confirme ; un mot refusé s'explique
+    data = {"nom": "Les plantes", "ou": "all", "avant": ["fougères", "phare"], "actif": ["0", "1"]}
+    page = post("/mots/les_plantes", 200, **data, mot=["fougères", ""])
+    assert "Oui, retirer" in page and "phare" in config.filters()[-1]["words"]
+    page = post("/mots/les_plantes", 422, **data, mot=["fougères", "*"])
+    assert "trop court" in page and "phare" in config.filters()[-1]["words"]
+    post("/mots/les_plantes", **data, mot=["fougères", ""], confirme="1")
+    assert config.filters()[-1]["words"] == ["fougères"]
+
+    # deux listes indépendantes : l'une en pause, l'autre tient
+    post("/mots/les_drames/pause", marche="0")
+    assert [one["on"] for one in config.filters()] == [False, True, True]
+    post("/mots/les_plantes/retirer")
+    assert named("filters") == ["Les drames", "Ce qui n'affirme rien"]
+
+    # revenir à l'origine se confirme, et ne touche pas au reste
+    post("/journaux/rfi/retirer")
+    assert "Les listes du début" in client.get("/lectures/origine/mots").text
+    post("/origine/mots")
+    assert config.filters() == config.origin()["filters"] and "RFI" not in named("papers")
+    post("/origine/journaux")
+    assert config.papers() == config.origin()["papers"] and agent.interval() == 7.5
+
+    # rien ne se règle depuis un autre site, ni sur ce qui n'existe pas
+    piege = {"Origin": "http://piege.example.com"}
+    for path in ("/journaux/rfi/pause", "/journaux/rfi/retirer", "/mots/les_drames", "/origine/mots"):
+        assert client.post("/lectures" + path, headers=piege).status_code == 403, path
+    for path in ("/journaux/absent", "/mots/absent", "/rien/rfi/retirer", "/origine/rien", "/rien/rfi/pause"):
+        assert client.post("/lectures" + path, headers=ok).status_code == 404, path
+
+    # un fichier abîmé : la page le dit, tient debout, et n'écrase rien
+    with open(config.PATH, encoding="utf-8") as fh:
+        good = fh.read()
+    with open(config.PATH, "w", encoding="utf-8") as fh:
+        fh.write(good[:200])
+    assert "ne se lit pas" in client.get("/lectures").text and client.get("/").status_code == 200
+    assert "ne se lit pas" in post("/journaux/rfi/pause", 500, marche="0")
+    page = client.post("/caractere", headers=ok, data={"intervalle": "9", "par_jour": "3", "personnalite": "x"})
+    assert page.status_code == 422 and "ne se lit pas" in page.text
+    with open(config.PATH, "w", encoding="utf-8") as fh:
+        fh.write(good)
+    assert "ne se lit pas" not in client.get("/lectures").text
+
+
 def main():
     folder = tempfile.mkdtemp()
-    memory.DB_PATH = os.path.join(folder, "essai.db")
+    memory.DB_PATH, config.PATH = (os.path.join(folder, name) for name in ("essai.db", "config.json"))
     memory.ART_DIR = os.path.join(folder, "art")
     os.environ["LIEU"] = "52.5,13.4"
     os.environ["MISTRAL_API_KEY"] = "clé-secrète"
     sky = {"lever_du_soleil": "08:16", "coucher_du_soleil": "15:55"}
     senses.perceive = lambda: sky
+    news.refresh = lambda: None
     console.keep = memory.note
     client = web.app.test_client()
 
@@ -78,6 +219,18 @@ def main():
     assert fact["url"] in aside and "reve" not in aside
     assert client.get("/fiches/1.png").mimetype == "image/png"
     assert client.get("/fiches/99").status_code == client.get("/rien").status_code == 404
+
+    # les nouvelles se sèment avec leur résumé et leur lien, sans rien pouvoir glisser dans la page
+    memory.keep_news("rfi", [{"url": f"https://a.example/{i}?b=1&c=2", "title": f"<b>Un phare {word}</b>",
+                              "summary": "Il était éteint.", "rubrics": "", "published": None}
+                             for i, word in enumerate(("rallumé", "repeint", "vendu"))], 60)
+    page = client.get("/caractere").text
+    assert "&lt;b&gt;Un phare" in page and "<small>Il était éteint.</small>" in page, page
+    assert re.search(r'<a href="https://a\.example/\d\?b=1&amp;c=2" rel="noreferrer">RFI, lu', page)
+    # une fiche garde le lien de son fait, même quand la nouvelle est oubliée
+    row = dict(memory.card(1), content=json.dumps({"title": "x", "notes": [
+        {"text": "Un phare.", "source": "RFI", "url": "https://a.example/9"}]}))
+    assert web._view(row)["notes"][0]["url"] == "https://a.example/9"
 
     # l'impression : marquée si elle sort, expliquée sinon
     def refuse(*_a, **_k):
@@ -125,6 +278,8 @@ def main():
     assert generator.instructions("").startswith(generator.PERSONALITY)
     assert agent.interval() == 7.5
 
+    readings(client, ok)
+
     # la machine se voit depuis la page, et ne se lance pas deux fois
     assert web._next_question()[0] == "asleep"
     token = agent._claim()
@@ -136,7 +291,9 @@ def main():
     os.close(token)
 
     # ni la position ni la clé ne sortent, sur aucune page
-    for path in ("/", "/journal", "/caractere", "/fiches/1"):
+    for path in ("/", "/journal", "/caractere", "/fiches/1", "/lectures", "/lectures/mots/nouvelle",
+                 "/lectures/mots/les_drames", "/lectures/journaux/nouveau", "/lectures/journaux/rfi",
+                 "/lectures/journaux/rfi/retirer", "/lectures/origine/mots"):
         page = client.get(path)
         assert page.status_code == 200 and '<html lang="fr"' in page.text, path
         assert not re.search("52[.,]5|13[.,]4|secrète", page.text), path

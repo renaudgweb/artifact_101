@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% import "pieces.html" as p %}
+{% block title %}{{ 'Une liste de plus' if new else one.name }}{% endblock %}
+{% block main %}
+<header class="tete">
+  <h1>{{ 'Une liste de plus' if new else one.name|fr }}</h1>
+  {% if wrong %}<p role="alert">{{ wrong|fr }}</p>{% endif %}
+</header>
+<form class="reglages" method="post" action="#reponse">
+  <p class="phrase">
+    <label for="nom">Cette liste s’appelle</label>
+    <input id="nom" class="large" name="nom" value="{{ one.name }}" maxlength="{{ name_max }}" size="22" autocomplete="off" required>
+    <label for="ou">et cherche ses mots</label>
+    <select id="ou" name="ou">
+    {% for place, label in places.items() %}<option value="{{ place }}"{{ ' selected' if place == one.where }}>{{ label }}</option>{% endfor %}
+    </select>.
+  </p>
+  {% if lines %}
+  <p id="mode">Corrige un mot en l’écrivant. Décoche-le pour le mettre en pause, vide-le pour le retirer. Le chiffre dit combien de titres il arrête en ce moment.</p>
+  <ul class="mots" aria-describedby="mode">
+  {% for before, word, on in lines %}
+    <li><input type="checkbox" name="actif" value="{{ loop.index0 }}" aria-label="Écarter {{ before }}"{{ ' checked' if on }}>
+      <input name="mot" value="{{ word }}" placeholder="{{ before }}" size="{{ [3, (word or before)|length]|max }}" maxlength="{{ word_max }}" aria-label="Mot {{ loop.index }}" autocomplete="off">
+      <input type="hidden" name="avant" value="{{ before }}">{% if stopped.get(word) %}<small>{{ stopped[word] }}</small>{% endif %}</li>
+  {% endfor %}
+  </ul>
+  {% endif %}
+  <p class="phrase"><label for="ajout">Mots à ajouter, séparés par des virgules :</label></p>
+  <textarea id="ajout" name="ajout" rows="2" aria-describedby="ecriture">{{ added }}</textarea>
+  <dl id="ecriture">
+    <dt>guerre</dt><dd>le mot, et son pluriel</dd>
+    <dt>bombard*</dt><dd>tout ce qui commence ainsi : bombarder, bombardement</dd>
+    <dt>direct…</dt><dd>un titre qui commence par là</dd>
+    <dt>… ?</dt><dd>un titre qui finit par là</dd>
+  </dl>
+  <p>Les accents et les majuscules ne comptent pas.</p>
+  {% if gone and not wrong %}
+  <p id="reponse" role="alert">{{ ('Retirer ' ~ names ~ ' pour de bon ? Un mot décoché, lui, reste là, en pause.')|fr }}</p>
+  <p class="gestes"><button name="confirme" value="1">Oui, retirer et retenir</button> <a href="{{ request.path }}">Ne rien changer</a></p>
+  {% else %}
+  <p class="gestes"><button>Retenir</button>
+  {% if not new %}<a href="{{ url_for('remove', shelf='mots', identifier=one.id) }}">Retirer cette liste</a>{% endif %}
+  <a href="{{ url_for('readings') }}">Revenir à ses lectures</a></p>
+  {% endif %}
+</form>
+{% if caught %}
+<section class="reglages">
+  <h2>Ce qu’elle arrête en ce moment</h2>
+  {{ p.titles(caught) }}
+</section>
+{% endif %}
+{% endblock %}

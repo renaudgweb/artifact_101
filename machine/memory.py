@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """
-La mémoire de la machine : ses fiches, son journal et ses réglages, dans une base
-SQLite.
+La mémoire de la machine : ses fiches, son journal et les nouvelles, dans une base SQLite.
+Ses réglages, eux, sont dans `config.json` (`config.py`).
 
-Trois rôles :
+Quatre rôles :
   - garder l'historique (fiche complète, image archivée, imprimée ou non) ;
   - rappeler à la machine ce qu'elle a déjà fait, pour qu'elle cesse de tourner
     autour des mêmes images ;
-  - relier la machine (`agent.py`) et sa page (`web.py`), qui tournent séparément.
+  - relier la machine (`agent.py`) et sa page (`web.py`), qui tournent séparément ;
+  - garder les nouvelles que lit `news.py`, pour qu'il en reste sans réseau.
 
 Le contenu entier de chaque fiche est conservé : le rendu peut changer, la trace de
 ce qui a été créé reste.
@@ -40,6 +41,22 @@ CREATE TABLE IF NOT EXISTS artworks (
 CREATE INDEX IF NOT EXISTS idx_artworks_created ON artworks(created_at DESC);
 CREATE TABLE IF NOT EXISTS journal (at TEXT NOT NULL, line TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS news (
+    url       TEXT PRIMARY KEY,
+    paper     TEXT NOT NULL,
+    title     TEXT NOT NULL,
+    summary   TEXT NOT NULL,
+    rubrics   TEXT NOT NULL,
+    published TEXT,
+    seen      TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS feeds (
+    url      TEXT PRIMARY KEY,
+    due      REAL    NOT NULL,
+    failures INTEGER NOT NULL DEFAULT 0,
+    etag     TEXT,
+    modified TEXT
+);
 """
 
 
@@ -141,7 +158,7 @@ def journal(limit, since="", before="~"):
 
 
 def setting(name, default):
-    """Un réglage, du même type que sa valeur d'origine `default`."""
+    """Un état partagé, du même type que `default`."""
     conn = connect()
     row = conn.execute("SELECT value FROM settings WHERE name = ?", (name,)).fetchone()
     conn.close()
@@ -149,7 +166,7 @@ def setting(name, default):
 
 
 def adjust(**values):
-    """Retient des réglages. None rend à un réglage sa valeur d'origine."""
+    """Retient des états partagés. None en oublie un."""
     conn = connect()
     with conn:
         for name, value in values.items():
@@ -172,6 +189,82 @@ def recent_notes(limit=20):
     """Informations déjà imprimées, pour ne pas les ressortir de sitôt."""
     cards = (json.loads(r["content"]) for r in recent(limit))
     return {note["text"] for card in cards for note in card.get("notes", ())}
+
+
+def claim_feeds(urls, now, until):
+    """Réserve jusqu'à `until` ceux des flux qu'il est l'heure de relire, et renvoie leur
+    état. La machine et sa page ne lisent donc jamais le même en même temps, et un flux
+    dont la lecture est interrompue sera repris."""
+    conn = connect()
+    known = {row["url"]: dict(row) for row in conn.execute("SELECT * FROM feeds")}
+    # une échéance à plus d'un jour n'existe pas : c'est l'horloge qui a reculé
+    late = [url for url in urls
+            if url not in known or not now < known[url]["due"] <= now + 86400]
+    claimed = []
+    if late:                    # sinon, rien n'est écrit : on passe ici toutes les cinq secondes
+        with conn:
+            claimed = [url for url in late if conn.execute(
+                "INSERT INTO feeds (url, due) VALUES (?, ?) ON CONFLICT(url)"
+                " DO UPDATE SET due = excluded.due WHERE feeds.due <= ? OR feeds.due > ?",
+                (url, until, now, now + 86400)).rowcount]
+    conn.close()
+    return {url: known.get(url, {"failures": 0, "etag": None, "modified": None})
+            for url in claimed}
+
+
+def settle_feed(url, due, failures=0, etag=None, modified=None):
+    """Retient quand relire un flux, et ce qu'il faut lui dire pour n'avoir que du neuf."""
+    conn = connect()
+    with conn:
+        conn.execute("UPDATE feeds SET due = ?, failures = ?, etag = ?, modified = ?"
+                     " WHERE url = ?", (due, failures, etag, modified, url))
+    conn.close()
+
+
+def feeds():
+    """L'état de chaque flux."""
+    conn = connect()
+    rows = {row["url"]: row for row in conn.execute("SELECT * FROM feeds")}
+    conn.close()
+    return rows
+
+
+def keep_news(paper, items, kept):
+    """Garde les nouvelles d'un journal, données de la plus récente à la plus ancienne, et
+    oublie les siennes au-delà des `kept` dernières."""
+    seen = datetime.now().isoformat(timespec="seconds")
+    conn = connect()
+    with conn:
+        conn.executemany(
+            "INSERT INTO news VALUES (:url, :paper, :title, :summary, :rubrics, :published, :seen)"
+            " ON CONFLICT(url) DO UPDATE SET title = excluded.title, summary = excluded.summary,"
+            " rubrics = excluded.rubrics WHERE (news.title, news.summary, news.rubrics)"
+            " <> (excluded.title, excluded.summary, excluded.rubrics)",
+            [{**item, "paper": paper, "seen": seen} for item in reversed(items)])
+        conn.execute(
+            "DELETE FROM news WHERE paper = ?1 AND rowid NOT IN (SELECT rowid FROM news"
+            " WHERE paper = ?1 ORDER BY COALESCE(published, seen) DESC, rowid DESC LIMIT ?2)",
+            (paper, kept))
+    conn.close()
+
+
+def forget_news(papers, urls):
+    """Oublie les nouvelles des journaux et l'état des flux qui ne sont pas dans ces listes."""
+    conn = connect()
+    with conn:
+        for table, column, kept in (("news", "paper", papers), ("feeds", "url", urls)):
+            conn.execute(f"DELETE FROM {table} WHERE {column} NOT IN"
+                         " (SELECT value FROM json_each(?))", (json.dumps(list(kept)),))
+    conn.close()
+
+
+def news():
+    """Les nouvelles gardées, la plus récente d'abord."""
+    conn = connect()
+    rows = conn.execute("SELECT * FROM news"
+                        " ORDER BY COALESCE(published, seen) DESC, rowid DESC").fetchall()
+    conn.close()
+    return rows
 
 
 def activity():

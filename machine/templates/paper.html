@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% import "pieces.html" as p %}
+{% block title %}{{ 'Un journal de plus' if new else one.name }}{% endblock %}
+{% block main %}
+<header class="tete">
+  <h1>{{ 'Un journal de plus' if new else one.name|fr }}</h1>
+  {% if wrong %}<p role="alert">{{ wrong|fr }}</p>{% endif %}
+</header>
+<form class="reglages" method="post" action="#reponse">
+  <p class="phrase">
+    <label for="nom">Elle lit</label>
+    <input id="nom" class="large" name="nom" value="{{ one.name }}" maxlength="{{ name_max }}" size="18" autocomplete="off" required>,
+    <label for="portee">un journal</label>
+    <select id="portee" name="portee">
+    {% for scope, (label, _, _) in scopes.items() %}<option value="{{ scope }}"{{ ' selected' if scope == one.scope }}>{{ label }}</option>{% endfor %}
+    </select>,
+    <label for="minutes">toutes les</label>
+    <input id="minutes" name="minutes" value="{{ one.minutes or '' }}" type="number" min="{{ minutes[0] }}" max="{{ minutes[1] }}" required> minutes.
+  </p>
+  <p class="phrase"><label for="flux">L’adresse de son flux RSS :</label></p>
+  <textarea id="flux" name="flux" rows="{{ [2, one.feeds|length + 1]|max }}" required spellcheck="false" autocapitalize="off" aria-describedby="aide">{{ one.feeds|join('\n') }}</textarea>
+  <p id="aide">S’il en a plusieurs, une par ligne. Souvent, le journal la donne en bas de sa page d’accueil, sous le mot « RSS ». Sinon, essaie l’adresse du site : s’il annonce un flux, elle le trouvera.</p>
+  {% if trials %}<div id="reponse"></div>{% endif %}
+  {% if stuck %}<p role="alert">Rien n’est encore retenu : un flux ne se lit pas. L’adresse est peut-être mal recopiée, ou le réseau coupé.</p>{% endif %}
+  <p class="gestes"><button name="essayer" value="1">Essayer</button> <button name="retenir" value="1">Retenir</button>
+  {% if stuck %}<button name="quand_meme" value="1">Retenir quand même</button>{% endif %}
+  {% if not new %}<a href="{{ url_for('remove', shelf='journaux', identifier=one.id) }}">Retirer ce journal</a>{% endif %}
+  <a href="{{ url_for('readings') }}">Revenir à ses lectures</a></p>
+
+  {% for trial in trials %}
+  <section class="essai">
+    <h2>{{ 'Ce flux ne se lit pas' if trial.fault else 'Ce flux se lit bien' }}</h2>
+    <p class="adresse">{{ trial.url }}</p>
+    {% if trial.fault %}
+    <p>La raison : {{ trial.fault|fr }}.</p>
+    {% for feed in trial.feeds %}
+    {% if loop.first %}<p>C’est une page web, qui annonce {{ 'un flux. Choisis-le pour l’essayer' if trial.feeds|length == 1 else 'plusieurs flux. Choisis-en un pour l’essayer' }} :</p>{% endif %}
+    <p><button class="petit" name="prendre" value="{{ trial.url }} {{ feed }}">{{ feed }}</button></p>
+    {% endfor %}
+    {% else %}
+    <p>{{ trial.read }} titres lus{% if trial.read > trial['items']|length %}, dont {{ trial.read - trial['items']|length }} trop longs, sans lien ou datés de demain{% endif %}. Rien n’est encore retenu.</p>
+    {{ p.sorting(trial) }}
+    {% endif %}
+  </section>
+  {% endfor %}
+</form>
+{% if kept %}
+<section class="reglages">
+  <h2>Ce qu’elle a lu de lui</h2>
+  {% for url in deaf %}<p>Son flux ne répond pas en ce moment : <span class="adresse">{{ url }}</span></p>{% endfor %}
+  {% if kept.fit or kept.stopped %}{{ p.sorting(kept) }}{% else %}<p>Rien encore.</p>{% endif %}
+</section>
+{% endif %}
+{% endblock %}

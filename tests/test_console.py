@@ -16,7 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from machine import ROOT, console
 
 COMMANDS = ("agent", "calibration", "decider", "facts", "generator", "make_card", "memory",
-            "senses", "web")
+            "news", "senses", "web")
 ENGLISH = re.compile(r"\b(usage:|error|the|show|help|default|invalid|expected|argument|file"
                      r"|print|output|device|language|model|Traceback|not|found)\b", re.I)
 

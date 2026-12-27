@@ -22,7 +22,7 @@ import sys
 import tempfile
 import time
 
-from machine import ROOT, console, decider, field_note, generator, memory, printer
+from machine import ROOT, config, console, decider, field_note, generator, memory, news, printer
 from machine.console import log
 
 INTERVAL, PER_DAY = 30.0, 12         # tant que personne n'a réglé autre chose
@@ -30,12 +30,12 @@ INTERVAL, PER_DAY = 30.0, 12         # tant que personne n'a réglé autre chose
 
 def interval():
     """Minutes entre deux cycles, une au moins."""
-    return max(1.0, memory.setting("interval", INTERVAL))
+    return max(1.0, config.setting("interval", INTERVAL))
 
 
 def per_day():
     """Nombre de fiches à ne pas dépasser en un jour."""
-    return memory.setting("per_day", PER_DAY)
+    return config.setting("per_day", PER_DAY)
 
 
 def create(context, subject="", model=generator.MODEL):
@@ -93,10 +93,12 @@ def run_once(args):
 
 def rest():
     """Attend le cycle suivant. L'intervalle est relu sans cesse : un réglage fait depuis
-    la page vaut tout de suite, sans attendre la fin de l'ancien."""
+    la page vaut tout de suite, sans attendre la fin de l'ancien. Les journaux se relisent
+    pendant ce temps-là."""
     began = time.monotonic()
     memory.adjust(resting_since=time.time())
     while time.monotonic() - began < interval() * 60:
+        news.refresh()
         time.sleep(5)
 
 
@@ -134,7 +136,7 @@ def main():
 
     for name, value in (("interval", args.intervalle), ("per_day", args.par_jour)):
         if value is not None:
-            memory.adjust(**{name: value})
+            config.adjust(**{name: value})
     console.keep = memory.note
 
     if args.une_fois:

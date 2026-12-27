@@ -11,7 +11,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
-from machine import decider, senses
+from machine import decider, facts, senses
 
 # réponse d'Open-Meteo pour Berlin le 2026-12-24, sans les champs inutilisés
 ANSWER = {
@@ -78,8 +78,8 @@ def main():
     ideas = ["un four à pizza gelé", "des mouettes givrées", "une fourmi chez le notaire"]
     for _ in range(9):
         assert decider._freshest(ideas, seen)[0] == ideas[2]
-    assert decider._roots("les croûtes gelées") == decider._roots("la croûte gelée")
-    assert decider._freshest([], seen) == [] and not decider._roots("1902 — 3 000 °C")
+    assert facts.roots("les croûtes gelées") == facts.roots("la croûte gelée")
+    assert decider._freshest([], seen) == [] and not facts.roots("1902 — 3 000 °C")
 
     print("senses : tout est bon")
 

@@ -8,13 +8,15 @@ Wikipédia et du Wiktionnaire sont lus sans contresens.
 
     python -m tests.test_facts
 """
+import os
 import re
+import tempfile
 import urllib.error
 from datetime import datetime
 from unicodedata import normalize
 
-from machine import facts, field_note
-from machine.generator import Artifact, Passage
+from machine import config, facts, field_note, memory, news
+from machine.generator import Artifact, Passage, _listing
 
 CONTEXT = {
     "heure": "22:20", "ciel": "nuages épars", "température_dehors": "-3 °C",
@@ -97,6 +99,9 @@ def test_choice():
     def offline(*_, **__):
         raise urllib.error.URLError("réseau coupé")
 
+    folder = tempfile.mkdtemp()
+    memory.DB_PATH, config.PATH = (os.path.join(folder, name) for name in ("essai.db", "config.json"))
+    news.refresh = lambda: None
     online, facts._get = facts._get, offline
     try:
         told = facts.gather(CONTEXT)
@@ -105,6 +110,13 @@ def test_choice():
         avoid = {fact["text"] for fact in facts.collection()[3:]}
         for _ in range(5):
             assert not avoid & {fact["text"] for fact in facts.gather(CONTEXT, avoid)}
+        # les nouvelles déjà lues restent sans réseau, et passent devant le reste
+        memory.keep_news("rfi", [{"url": f"https://a.example/{i}", "title": title, "summary": "",
+                                  "rubrics": "", "published": None} for i, title in enumerate((
+            "Un phare rallumé.", "Une chorale en tournée.", "Le musée rouvre.", "Une comète verte.",
+            "Des ruches sur un toit.", "Le pain change de forme."))], 60)
+        told = facts.gather(CONTEXT)
+        assert ["RFI, lu le" in fact["source"] for fact in told] == [True] * 6 + [False] * 5, told
     finally:
         facts._get = online
 
@@ -116,6 +128,15 @@ def test_choice():
     finally:
         facts._get = online
     assert note["figure"] == "1914" and note["text"].startswith("Un 1er janvier : "), note
+
+
+def test_listing():
+    """Les nouvelles se demandent quand il y en a ; sinon, la consigne d'avant."""
+    old = [{"figure": "70 °C", "text": "Le papier noircit."}, {"text": "Un bambou meurt."}]
+    assert _listing(old) == "Les informations vraies :\n1. 70 °C Le papier noircit.\n2. Un bambou meurt."
+    told = _listing([{"text": "Un phare rallumé.", "summary": ""}] + old)
+    assert re.search(r"presse du moment :\n1\. Un phare rallumé\.\n\nAutres .*:\n2\. 70 °C .*\n3\. Un bambou",
+                     told), told
 
 
 def test_invention():
@@ -140,7 +161,7 @@ def test_invention():
     texts = [note["text"] for note in made["notes"]]
     assert texts[0] == known[3]["text"] and len(set(texts)) == 3, texts
     assert set(texts) <= {fact["text"] for fact in known}
-    assert all(set(note) <= {"figure", "text", "source"} for note in made["notes"])
+    assert all(set(note) <= {"figure", "text", "source", "url"} for note in made["notes"])
 
     # un chiffre, un nom propre, un nom pris à un fait : le passage disparaît
     for dream in ("Il a 3 clés.", "Elle attend. Le facteur de Lyon aussi.", "Molière tousse.",

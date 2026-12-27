@@ -15,8 +15,6 @@ ciel, la lune, son propre corps.
 import datetime
 import json
 import random
-import re
-from unicodedata import normalize
 
 from pydantic import BaseModel, Field
 
@@ -67,19 +65,12 @@ class Decision(BaseModel):
         return self.concepts[0] if self.concepts else ""
 
 
-def _roots(text):
-    """Les mots d'un texte, réduits à ce qui ne change pas : « gelée » vaut « gelés »."""
-    words = [w for w in re.findall(r"\w{4,}", text.lower())
-             if w not in generator.field_note.HOLLOW]
-    return {re.sub(r"[^a-z]", "", normalize("NFD", w)).rstrip("esx")[:5] for w in words} - {""}
-
-
 def _freshest(concepts, seen):
     """Les sujets, du plus neuf au plus rebattu. Le modèle s'accroche aux fiches qu'on
     lui demande d'éviter : on compte donc à sa place les mots qu'il leur reprend."""
-    old = _roots(" ".join(seen))
+    old = facts.roots(" ".join(seen))
     concepts = random.sample(concepts, len(concepts))    # à égalité, le sort tranche
-    return sorted(concepts, key=lambda c: len(_roots(c) & old))
+    return sorted(concepts, key=lambda c: len(facts.roots(c) & old))
 
 
 def gather_context():

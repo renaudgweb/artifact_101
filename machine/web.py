@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-La page de la machine : son rouleau, son journal, son caractère.
+La page de la machine : son rouleau, son journal, ses lectures, son caractère.
 
 On y voit ses fiches, on lui en demande une, on l'imprime, on lit ce qui s'est passé,
-et on règle son caractère et son rythme. La machine elle-même (`agent.py`) tourne à
-côté : fermer la page ne l'endort pas.
+on choisit ses journaux et les mots qu'elle écarte, on règle son caractère et son rythme.
+La machine elle-même (`agent.py`) tourne à côté : fermer la page ne l'endort pas.
 
     python -m machine.web                          # sur cet ordinateur seulement
     python -m machine.web -a 0.0.0.0:8000          # depuis tous les appareils de la maison
@@ -21,6 +21,7 @@ import re
 import socket
 import threading
 import time
+from collections import Counter
 from datetime import datetime
 from urllib.parse import urlsplit
 
@@ -30,8 +31,8 @@ from PIL import Image
 from werkzeug.exceptions import HTTPException
 from werkzeug.serving import make_server
 
-from machine import (ROOT, agent, console, decider, facts, field_note, generator, memory,
-                     printer, senses)
+from machine import (ROOT, agent, config, console, decider, facts, field_note, generator,
+                     memory, news, printer, senses)
 
 BY_PAGE = 12
 SUBJECT_MAX, PERSONALITY_MAX = 120, 3000
@@ -107,12 +108,15 @@ _sky = {"read": 0, "seen": {}}
 
 
 def _world():
-    """Ce que la machine perçoit. Relu tous les quarts d'heure, à part : la page n'attend
-    jamais la météo."""
+    """Ce que la machine perçoit. Relu tous les quarts d'heure, à part, avec les journaux
+    dont c'est l'heure : la page n'attend jamais ni la météo ni les nouvelles."""
+    def look():
+        _sky.update(seen=senses.perceive())
+        news.refresh()
+
     if time.time() - _sky["read"] > 900:
         _sky["read"] = time.time()
-        threading.Thread(target=lambda: _sky.update(seen=senses.perceive()),
-                         daemon=True).start()
+        threading.Thread(target=look, daemon=True).start()
     return {"heure": f"{datetime.now():%H:%M}", **_sky["seen"]}
 
 
@@ -139,9 +143,12 @@ def _common():
 
 
 def _scatter(count, avoid=()):
-    """Des faits à semer entre les sections, avec leur source."""
+    """Des faits à semer entre les sections, avec leur source : deux nouvelles sur trois
+    tant qu'il y en a."""
+    fresh = facts.headlines(-(-2 * count // 3), avoid)
     known = [fact for fact in facts.collection() if fact["text"] not in avoid]
-    return random.sample(known, min(count, len(known)))
+    seeds = fresh + random.sample(known, min(count - len(fresh), len(known)))
+    return random.sample(seeds, len(seeds))
 
 
 def _view(row):
@@ -159,7 +166,7 @@ def _view(row):
         "word": field_note.giant(data) if ruin else "",
         "dreams": [*field_note._as_paragraphs(data.get("text")), data.get("emphasis"),
                    data.get("closing")],
-        "notes": [{**note, "url": sources.get(note["text"])}
+        "notes": [{**note, "url": note.get("url") or sources.get(note["text"])}
                   for note in data.get("notes") or []],
         "etymology": data.get("etymology"),
     }
@@ -296,10 +303,10 @@ def journal():
 @app.route("/caractere", methods=["GET", "POST"])
 def character():
     told, wrong = "", ""
-    form = {"personnalite": memory.setting("personality", generator.PERSONALITY),
+    form = {"personnalite": config.setting("personality", generator.PERSONALITY),
             "intervalle": f"{agent.interval():g}".replace(".", ","), "par_jour": agent.per_day()}
     if request.method == "POST" and "origine" in request.form:
-        memory.adjust(personality=None)
+        config.adjust(personality=None)
         return redirect(url_for("character", retenu=1))
     if request.method == "POST":
         form = {name: request.form.get(name, "").replace("\r\n", "\n").strip() for name in form}
@@ -315,11 +322,15 @@ def character():
             wrong = f"Son caractère tient en {PERSONALITY_MAX} signes, et ne peut pas être vide."
         else:
             own = form["personnalite"] != generator.PERSONALITY
-            memory.adjust(interval=interval, per_day=per_day,
-                          personality=form["personnalite"] if own else None)
-            console.log(f"réglée : un cycle toutes les {form['intervalle']} min, {per_day} fiches par "
-                        f"jour au plus, caractère {'réécrit' if own else 'd’origine'}")
-            return redirect(url_for("character", retenu=1))
+            try:
+                config.adjust(interval=interval, per_day=per_day,
+                              personality=form["personnalite"] if own else None)
+            except RuntimeError as exc:
+                wrong = str(exc)
+            else:
+                console.log(f"réglée : un cycle toutes les {form['intervalle']} min, {per_day} fiches "
+                            f"par jour au plus, caractère {'réécrit' if own else 'd’origine'}")
+                return redirect(url_for("character", retenu=1))
     elif "retenu" in request.args:
         told = "C'est retenu. Elle s'y tient dès maintenant."
     page = render_template("character.html", form=form, told=told, wrong=wrong,
@@ -328,8 +339,202 @@ def character():
     return page, 422 if wrong else 200
 
 
+# --------------------------------------------------------------------------
+# ses lectures : les journaux et les mots écartés
+# --------------------------------------------------------------------------
+
+SHELVES = {"journaux": "papers", "mots": "filters"}
+NEW = {"papers": {"id": "", "name": "", "scope": "local", "minutes": 120, "on": True, "feeds": []},
+       "filters": {"id": "", "name": "", "where": "title", "on": True, "words": [], "off": []}}
+
+
+def _held(shelf, identifier):
+    """Un journal ou une liste, et tous les autres."""
+    ones = config.current()[SHELVES.get(shelf) or abort(404)]
+    one = next((one for one in ones if one["id"] == identifier), None) or abort(404)
+    return one, [other for other in ones if other is not one]
+
+
+def _changed(what, reread=""):
+    """Après un réglage : oublie ce qui ne sert plus, relit à part les flux dont c'est
+    l'heure, et tout de suite ceux du journal `reread`."""
+    papers = config.papers()
+    memory.forget_news([one["id"] for one in papers],
+                       [url for one in papers if one["id"] != reread for url in one["feeds"]])
+    console.log(f"ses lectures, {what}")
+    threading.Thread(target=senses.attempt, args=("l'actualité", news.refresh, None),
+                     daemon=True).start()
+    return redirect(url_for("readings", retenu=1))
+
+
+def _sorted(rows):
+    """Des nouvelles, séparées entre celles qu'elle peut dire et celles qu'un mot arrête."""
+    filters, fit, stopped = config.filters(), [], []
+    for row in rows:
+        cause = facts.refused(row, filters)
+        stopped.append((row, *cause)) if cause else fit.append(row)
+    return {"fit": fit, "stopped": stopped}
+
+
+def _listed(words):
+    """« a, b et c »"""
+    return ", ".join(words[:-1]) + (" et " if len(words) > 1 else "") + "".join(words[-1:])
+
+
+@app.get("/lectures")
+def readings():
+    rows, filters, state = memory.news(), config.filters(), memory.feeds()
+    lists, out = [], set()
+    for one in filters:
+        stopped = facts.sift(rows, one)
+        lists.append({**one, "stopped": {word: len(ranks) for word, ranks in stopped.items()},
+                      "count": len(set().union(*(stopped[word] for word in one["words"])))})
+        if one["on"]:
+            out.update(*(stopped[word] for word in one["words"]))
+    most = max([1, *(count for one in lists for count in one["stopped"].values())])
+
+    kept, fit = Counter(row["paper"] for row in rows), Counter(
+        row["paper"] for i, row in enumerate(rows) if i not in out)
+    papers = []
+    for one in config.papers():
+        feeds = [state[url] for url in one["feeds"] if url in state]
+        due = min((feed["due"] for feed in feeds), default=0)
+        papers.append({**one, "kept": kept[one["id"]], "fit": fit[one["id"]],
+                       "weight": fit[one["id"]] / max([1, *fit.values()]),
+                       "failures": max((feed["failures"] for feed in feeds), default=0),
+                       "due": _hour(datetime.fromtimestamp(due)) if due > time.time() else ""})
+    return render_template(
+        "readings.html", scopes=config.SCOPES, papers=papers, lists=lists, most=most,
+        kept=sum(one["kept"] for one in papers if one["on"]),
+        fit=sum(one["fit"] for one in papers if one["on"]), wrong=config.fault(),
+        told="C'est retenu. Elle s'y tient dès maintenant." if "retenu" in request.args else "",
+        seeds=_scatter(2))
+
+
+@app.route("/lectures/journaux/nouveau", methods=["GET", "POST"])
+@app.route("/lectures/journaux/<identifier>", methods=["GET", "POST"])
+def paper(identifier=""):
+    one, others = _held("journaux", identifier) if identifier else (NEW["papers"], config.papers())
+    known, trials, wrong, stuck = one["feeds"], [], "", False
+    if request.method == "POST":
+        form = request.form
+        minutes = form.get("minutes", "").strip()[:6]
+        feeds = [url if "://" in url else f"https://{url}" for url in form.get("flux", "").split()]
+        if "prendre" in form:                # le flux qu'annonçait une page web prend sa place
+            page, _, feed = form["prendre"].partition(" ")
+            feeds = [feed if url == page else url for url in feeds]
+        one = {**one, "name": " ".join(form.get("nom", "").split()), "scope": form.get("portee", ""),
+               "minutes": int(minutes) if minutes.isdecimal() else 0,
+               "feeds": list(dict.fromkeys(feeds))}
+        try:
+            config.check_paper(one, others)
+            keep = "retenir" in form or "quand_meme" in form
+            if "quand_meme" not in form:
+                trials = news.peek([url for url in one["feeds"] if not keep or url not in known])
+            stuck = keep and any(trial["fault"] for trial in trials)
+            if keep and not stuck:
+                config.put("papers", one)
+                return _changed(f"{'réglage' if identifier else 'ajout'} : {one['name']}", one["id"])
+        except RuntimeError as exc:
+            wrong = str(exc)
+    state = memory.feeds()
+    page = render_template(
+        "paper.html", one=one, new=not identifier, wrong=wrong, stuck=stuck, scopes=config.SCOPES,
+        minutes=config.MINUTES, name_max=config.NAME_MAX,
+        trials=[{**trial, **_sorted(trial["items"])} for trial in trials],
+        deaf=[url for url in one["feeds"] if url in state and state[url]["failures"]],
+        kept=None if trials or not identifier else
+        _sorted([row for row in memory.news() if row["paper"] == identifier]))
+    return page, 422 if wrong or stuck else 200
+
+
+@app.route("/lectures/mots/nouvelle", methods=["GET", "POST"])
+@app.route("/lectures/mots/<identifier>", methods=["GET", "POST"])
+def words(identifier=""):
+    one, others = _held("mots", identifier) if identifier else (NEW["filters"], config.filters())
+    lines = [(word, word, True) for word in one["words"]] + [(word, word, False) for word in one["off"]]
+    form, wrong, gone = request.form, "", []
+    if request.method == "POST":
+        active = set(form.getlist("actif"))
+        lines = [(before, " ".join(word.split()), str(i) in active) for i, (before, word) in
+                 enumerate(zip(form.getlist("avant"), form.getlist("mot")))]
+        gone = [before for before, word, _ in lines if not word]
+        added = [" ".join(word.split()) for word in re.split(r"[,;\n]", form.get("ajout", ""))]
+        kept = {}                            # un mot écrit deux fois ne compte qu'une fois
+        for word, on in [line[1:] for line in lines] + [(word, True) for word in added]:
+            if word:
+                first, was = kept.get(config.fold(word), (word, False))
+                kept[config.fold(word)] = first, on or was
+        one = {**one, "name": " ".join(form.get("nom", "").split()), "where": form.get("ou", ""),
+               "words": [word for word, on in kept.values() if on],
+               "off": [word for word, on in kept.values() if not on]}
+        try:
+            config.check_filter(one, others)
+            if not gone or "confirme" in form:
+                config.put("filters", one)
+                return _changed(f"{'réglage' if identifier else 'ajout'} : {one['name']}, "
+                                f"{len(one['words'])} mots en service")
+        except RuntimeError as exc:
+            wrong = str(exc)
+    rows = memory.news()
+    stopped = {} if wrong else facts.sift(rows, one)
+    page = render_template(
+        "words.html", one=one, new=not identifier, lines=lines, wrong=wrong, places=config.PLACES,
+        stopped={word: len(ranks) for word, ranks in stopped.items()}, gone=gone,
+        names=_listed([f"« {word} »" for word in gone]), added=form.get("ajout", ""),
+        name_max=config.NAME_MAX, word_max=config.WORD_MAX,
+        caught=[] if wrong else [(row, "", cause[1]) for row in rows
+                                 if (cause := facts.refused(row, [{**one, "on": True}]))])
+    return page, 422 if wrong else 200
+
+
+@app.post("/lectures/<shelf>/<identifier>/pause")
+def pause(shelf, identifier):
+    one, _ = _held(shelf, identifier)
+    on = request.form.get("marche") == "1"
+    config.put(SHELVES[shelf], {**one, "on": on})
+    return _changed(f"{'reprise' if on else 'pause'} : {one['name']}")
+
+
+@app.route("/lectures/<shelf>/<identifier>/retirer", methods=["GET", "POST"])
+def remove(shelf, identifier):
+    one, _ = _held(shelf, identifier)
+    if request.method == "POST":
+        config.drop(SHELVES[shelf], identifier)
+        return _changed(f"retrait : {one['name']}")
+    if shelf == "journaux":
+        count = sum(row["paper"] == identifier for row in memory.news())
+        text = (f"{count} nouvelles gardées disparaissent avec lui" if count > 1 else
+                "Elle n'a presque rien gardé de lui") + ". Les fiches déjà écrites n'y perdent rien."
+    else:
+        text = f"{len(one['words']) + len(one['off'])} mots disparaissent avec elle."
+    return render_template(
+        "confirm.html", title=f"Retirer {one['name']} ?", go="Retirer", back="Ne rien changer",
+        text=text + " Pour t'en passer un moment, mets-" + ("le" if shelf == "journaux" else "la")
+        + " plutôt en pause.")
+
+
+@app.route("/lectures/origine/<shelf>", methods=["GET", "POST"])
+def origin(shelf):
+    kind, fault = SHELVES.get(shelf) or abort(404), config.fault()
+    if request.method == "POST":
+        config.restore(kind)
+        return _changed("retour à l'origine : " + ("journaux" if shelf == "journaux" else "mots écartés"))
+    back = {one["id"] for one in config.origin()[kind]}
+    lost = [one["name"] for one in config.current()[kind] if one["id"] not in back]
+    text = {"journaux": "Les journaux du début reviennent comme ils étaient.",
+            "mots": "Les listes du début reviennent, mot pour mot."}[shelf]
+    if lost:
+        text += f" Tu perds ce que tu as ajouté : {_listed(lost)}."
+    if fault:
+        text = ("Toute la configuration repart du début, son caractère et son rythme compris. Le "
+                "fichier abîmé reste à côté, sous le nom config.json.abime.")
+    return render_template("confirm.html", title="Revenir à l'origine ?", text=text,
+                           go="Revenir à l'origine", back="Ne rien changer")
+
+
 MISTAKES = {403: ("Cette porte est fermée.", "La page ne s'ouvre que depuis la maison."),
-            404: ("Il n'y a rien ici.", "Cette fiche n'existe pas, ou pas encore.")}
+            404: ("Il n'y a rien ici.", "Ce que tu cherches n'existe pas, ou pas encore.")}
 
 
 @app.errorhandler(HTTPException)

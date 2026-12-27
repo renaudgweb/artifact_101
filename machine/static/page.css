@@ -69,7 +69,7 @@ button {
 button:active { color: #fff; background: #000; }
 :focus-visible { outline: 3px solid #000; outline-offset: 4px; }
 [aria-current] { background-size: 100% 6px; }
-input, textarea {
+input, textarea, select {
   font: inherit;
   font-style: normal;                   /* ce qu'on lui dit, elle le rêvera */
   color: inherit;
@@ -211,8 +211,55 @@ small { font-size: 1rem; }
 .phrase { font-size: clamp(1.4rem, 2.6vw, 2rem); line-height: 1.7; margin-bottom: 1.6rem; }
 .phrase input { width: 3.6em; text-align: center; }
 #limites { max-width: 58ch; margin: 1.2rem 0 1.6rem; }
-.gestes { display: flex; flex-wrap: wrap; gap: 1rem 3rem; }
+.gestes { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1rem 3rem; }
 .suivi { margin-top: 2rem; min-height: 9rem; }
+
+/* ses lectures : la taille dit ce que ça pèse, un journal par ce qu'il apporte, un mot par
+   ce qu'il arrête ; la distance à la marge, de quelle distance un journal parle */
+ul, dl, dd { margin: 0; padding: 0; list-style: none; }
+.petit { font: inherit; padding: .2rem 0 .1rem; background-size: 100% 2px; text-align: left; overflow-wrap: anywhere; }
+.journaux, .ecartes { padding: 0 var(--marge) 3rem; }
+.journaux h2, .ecartes h2 { font-size: clamp(2.4rem, 6vw, 5.5rem); }
+.journaux > p, .ecartes > p { max-width: 58ch; margin-top: 1.2rem; }
+.portee { margin: 2.6rem 0 0 calc(var(--loin) * 34%); }
+.portee h3, .liste h3 { font-size: 1.7rem; }
+.portee ul { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1.2rem 3.2rem; margin-top: 1rem; }
+.portee li { max-width: 100%; }
+.nom {
+  display: inline-block;
+  font: 400 italic calc(1.7rem + var(--poids) * clamp(1.6rem, 4.6vw, 4.6rem))/1.05 Mur, Georgia, serif;
+  overflow-wrap: anywhere;
+}
+.portee small { display: block; margin-top: .3rem; }
+.pause .nom, .pause h3 a, del, .mots li:not(:has(:checked)) [name=mot] { text-decoration: line-through; }
+.journaux .gestes, .ecartes .gestes { margin-top: 3rem; }
+.liste { margin-top: 3rem; }
+.etat-liste { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 1.6rem; margin-top: .4rem; }
+.nuee { font-style: normal; line-height: 1.2; margin-top: 1rem; text-wrap: pretty; }
+.nuee span, .nuee del { display: inline-block; max-width: 100%; font-size: calc(1.05rem + var(--poids, 0) * 3.4rem); margin-right: .45em; }
+.nuee .fort { font-family: Mur, Georgia, serif; }
+.liste.pause .nuee { text-decoration: line-through; }
+
+.phrase .large { width: auto; max-width: 100%; text-align: left; }
+.phrase [type=number] { width: 4.6em; }
+select { max-width: 100%; cursor: pointer; }
+#aide, .reglages > p:not(.phrase, .gestes) { max-width: 58ch; margin: 1.2rem 0 1.6rem; }
+.reglages h2 { font-size: clamp(1.9rem, 3.6vw, 3.2rem); }
+.reglages h3 { font-size: 1.6rem; margin-top: 2rem; }
+.essai { margin-top: 3.5rem; }
+.essai > p { margin-top: .8rem; max-width: 58ch; }
+.adresse { font-style: normal; overflow-wrap: anywhere; }
+.titres li { max-width: 44rem; padding-top: .7rem; }
+.titres small { display: block; }
+summary { cursor: pointer; margin-top: 1.4rem; }
+.mots { display: flex; flex-wrap: wrap; gap: .7rem 1.5rem; margin-bottom: 2.6rem; }
+.mots li { display: flex; align-items: center; max-width: 100%; }
+.mots [name=mot] { min-width: 0; border-bottom-width: 2px; }
+.mots small { margin-left: .4rem; }
+[type=checkbox] { width: 1.35rem; height: 1.35rem; margin: 0 .5rem 0 0; accent-color: #000; flex: none; }
+#ecriture { display: grid; grid-template-columns: max-content 1fr; gap: .3rem 1.4rem; margin: 1.4rem 0 0; }
+#ecriture dt { font-style: normal; }
+.tete .gestes { margin-top: 2.4rem; }
 .suivi li + li { margin-top: .4rem; }
 .patience { padding: 0 var(--marge); }
 
@@ -227,6 +274,7 @@ small { font-size: 1rem; }
   .textes .reve { font-size: 1.3rem; }
   .jour li { margin-left: calc(var(--place) * 18%); }
   .heure b { font-size: 3.6rem; }
+  .portee { margin-left: calc(var(--loin) * 16%); }
 }
 @media (prefers-reduced-motion: no-preference) {
   .papier img { transition: transform .5s cubic-bezier(.2, .7, .2, 1); }

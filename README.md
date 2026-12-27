@@ -66,6 +66,7 @@ Toutes les commandes se lancent depuis la racine du projet, environnement activ�
 | `python -m machine.memory` | les dernières fiches ; `--bilan` les compte |
 | `python -m machine.senses` | ce que la machine perçoit en ce moment |
 | `python -m machine.facts` | ce qu'elle pourrait affirmer en ce moment |
+| `python -m machine.news` | les nouvelles qu'elle a lues, et l'état de chaque journal |
 | `python -m machine.calibration --imprimer` | mire : densités, traits, corps de texte |
 
 Chaque commande s'explique avec `--aide`. Celles qui impriment acceptent `-d/--port` et
@@ -105,8 +106,55 @@ python -m machine.web -a 0.0.0.0:8000
   sépare a la hauteur du silence de la machine. On lui demande ici une fiche, sur un sujet
   ou non ; chaque fiche a sa page, où on l'imprime.
 - **Le journal** : ce qui s'est passé, et pourquoi elle s'est tue.
+- **Ses lectures** : les journaux où elle prend des titres, et les mots qui en écartent.
 - **Son caractère** : qui elle est, à quel rythme elle réfléchit, combien de fiches elle
-  fait par jour. Un réglage vaut tout de suite, sans relancer la machine.
+  fait par jour.
+
+Un réglage vaut tout de suite, sans relancer la machine, et se garde d'une fois sur l'autre.
+
+### Choisir ses journaux
+
+« Ajouter un journal », ou toucher le nom d'un journal pour le changer : son nom, sa portée
+(local, national, international), le temps entre deux lectures, l'adresse de son flux RSS, ou
+de plusieurs, une par ligne.
+
+- **Essayer** lit le flux sans rien enregistrer et montre ce qu'elle en ferait : les titres
+  qu'elle peut dire, ceux qu'un mot arrête, et lequel. Si l'on donne l'adresse du site, elle
+  cherche le flux qu'il annonce et le propose.
+- **Retenir** vérifie les adresses nouvelles avant de les garder. Hors ligne, « Retenir quand
+  même » passe outre.
+- **Mettre en pause** le fait taire sans rien perdre. **Retirer** se confirme, et oublie aussi
+  les nouvelles gardées de lui.
+
+Une heure entre deux lectures convient à un journal qui publie sans cesse, trois à six heures à
+celui qui donne quelques articles par jour.
+
+### Choisir les mots écartés
+
+Un titre qui contient l'un de ces mots ne devient jamais un fait. Ils sont rangés en listes, « Les
+drames » et « Ce qui n'affirme rien » pour commencer ; chacune se règle à part, et on peut en
+ajouter. Une liste regarde dans le titre seul, ou aussi dans le résumé et la rubrique.
+
+Dans une liste, on corrige un mot en l'écrivant, on le décoche pour le mettre en pause, on le vide
+pour le retirer. Les accents et les majuscules ne comptent pas.
+
+| Écrire | Pour écarter |
+|---|---|
+| `guerre` | le mot, et son pluriel |
+| `bombard*` | tout ce qui commence ainsi : bombarder, bombardement |
+| `direct…` | un titre qui commence par là |
+| `… ?` | un titre qui finit par là |
+
+### Où vont les réglages
+
+Dans `config.json`, à la racine, que la page écrit : il n'y a pas à l'ouvrir. Il est propre à
+chaque machine et n'est pas publié. La première fois, il est créé d'après `machine/defaults.json` ;
+ensuite il fait seul autorité, et une mise à jour du programme n'y touche jamais. Le copier d'un
+ordinateur à l'autre emporte tous les réglages. « Revenir aux journaux d'origine » et « Revenir
+aux mots d'origine » rendent ceux du début.
+
+Abîmé par une retouche à la main, il n'est pas écrasé : la machine suit la dernière configuration
+lisible, et la page dit à quelle ligne regarder.
 
 La page suit la règle des fiches, avec une loi de plus : ce qui est souligné obéit. La nuit
 y tombe et s'y retire à l'heure qu'il est.
@@ -172,6 +220,7 @@ chiffre ou un nom propre est écarté.
 | Information | Source |
 |---|---|
 | des faits et des citations vérifiés un par un | `machine/facts.json`, avec l'adresse de chaque source |
+| des titres de presse, avec leur date | les flux RSS du Monde, de L'Équipe, du Parisien, de Courrier international, de RFI, de France 24, et ceux qu'on ajoute (partie 5) |
 | un événement du même jour, une autre année ; le jour républicain | [Wikipédia](https://fr.wikipedia.org/) ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.fr)) |
 | l'origine du mot géant | [Wiktionnaire](https://fr.wiktionary.org/) (CC BY-SA 4.0) |
 | temps, température, vent, pression, lever et coucher du soleil | [Open-Meteo](https://open-meteo.com/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.fr)), gratuit et sans clé pour un usage non commercial |
@@ -182,17 +231,35 @@ chiffre ou un nom propre est écarté.
 sa source et l'adresse où la vérifier. `python -m tests.test_facts` contrôle la forme ; la
 vérité, elle, se vérifie à la main.
 
+**Les nouvelles** passent devant le reste : elles font la moitié de ce qu'on propose au
+modèle, à qui l'on demande de s'en servir, et deux tiers des faits semés sur la page, où elles
+gardent leur résumé et le lien vers l'article. Une sur deux vient des journaux locaux, quand il y
+en a : au départ il n'y en a pas, à chacun d'ajouter les siens. Les drames, les questions, les
+directs et les réclames sont écartés, et une histoire racontée par plusieurs journaux ne compte
+qu'une fois. Journaux et mots se règlent sur la page (partie 5).
+
+Les flux se relisent seuls, pendant le repos de la machine ou quand la page est ouverte. Les
+cent dernières nouvelles de chaque journal restent dans `artifacts.db`, et **y restent sans
+réseau** : on réessaie alors toutes les dix minutes. Un journal en panne n'empêche pas de lire
+les autres. Sans aucune nouvelle en mémoire, la machine se sert de ses autres faits, comme avant.
+
 **Brancher un capteur** (lumière, bruit, présence) : écrire dans `machine/senses.py` une fonction
 qui renvoie `{nom: valeur}` et l'ajouter à `SENSES`. La machine en tiendra compte pour
 décider ; pour que la fiche le cite, lui donner une phrase dans `facts.measured()`.
 
 Une source en panne est signalée dans le journal, et la machine s'en passe.
 
-**Ce qui sort de la machine** : Open-Meteo reçoit la position arrondie au dixième de
+**Ce qui sort de la machine** : chaque journal voit passer une demande de flux, comme d'un
+lecteur RSS. Certains refusent que leurs textes servent à une intelligence artificielle, et
+l'écrivent dans leur `robots.txt` ; or les titres retenus sont envoyés à Mistral. Pour un usage
+personnel, c'est à chacun d'en juger ; pour s'en passer, mettre le journal en pause.
+
+Open-Meteo reçoit la position arrondie au dixième de
 degré, une dizaine de kilomètres. Wikipédia et le Wiktionnaire reçoivent la date et le
-mot géant. Mistral reçoit les relevés et les titres des fiches passées. La position n'y
-est pas, mais les heures du soleil la laissent deviner. Elles s'impriment aussi sur la
-fiche et s'affichent sur la page : y penser avant d'en publier une image.
+mot géant. Mistral reçoit les relevés, des titres de presse et les titres des fiches
+passées. La position n'y est pas, mais les heures du soleil et les journaux de la région la
+laissent deviner. Ils s'impriment aussi sur la fiche et s'affichent sur la page : y penser avant
+d'en publier une image.
 
 ## 8. Si rien ne sort
 
@@ -226,8 +293,10 @@ machine/           le programme
   decider.py         décider de créer
   generator.py       écrire les rêves
   facts.py           rassembler les faits, dont facts.json
+  news.py            lire les journaux
+  config.py          garder les réglages, d'après defaults.json la première fois
   senses.py          percevoir le ciel, la lune, son corps
-  memory.py          retenir les fiches, le journal, les réglages
+  memory.py          retenir les fiches, le journal, les nouvelles
   field_note.py      composer l'image, avec illustration.py et fonts/
   printer.py         l'envoyer à l'imprimante
   console.py         l'aide et les pannes, en français
@@ -238,7 +307,8 @@ TM_88/tm88.py      le pilote de l'imprimante
 sample_artifact.json   la fiche d'exemple
 ```
 
-La machine crée à côté, hors de git : `artifacts.db` (sa mémoire) et `art/` (ses images).
+La machine crée à côté, hors de git : `artifacts.db` (sa mémoire), `art/` (ses images) et
+`config.json` (ses réglages). `.env` n'y est pas non plus : ils sont propres à chaque machine.
 
 ## Licence
 

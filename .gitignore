@@ -146,6 +146,7 @@ cython_debug/
 
 # artefacts du projet
 artifacts.db
+config.json*
 art/
 generated_artifact.json
 artifact_card.png
