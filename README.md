@@ -21,7 +21,8 @@ Ouvrir un terminal, y coller cette ligne (Ctrl+Maj+V), puis Entrée :
 u=https://raw.githubusercontent.com/renaudgweb/artifact_101/main/install.sh; bash <(wget -nv -O- $u || curl -fsSL $u)
 ```
 
-Le programme se range dans `~/artifact_101`. Tout ce qui manque s'installe, puis viennent les
+Le programme se range dans un dossier `artifact_101`, là où se trouve le terminal : le dossier
+personnel, à son ouverture. Pour le mettre ailleurs, y aller d'abord (`cd Documents`). Tout ce qui manque s'installe, puis viennent les
 questions, où Entrée suffit pour passer : la clé, la ville (pour la météo), si la machine doit vivre
 seule dès que l'ordinateur s'allume, et si sa page s'ouvre alors à toute la maison (partie 6).
 
@@ -30,7 +31,7 @@ dossier. Sa page s'ouvre dans le navigateur, et la machine vit tant que la fenê
 ouverte. Avec un autre port série : `bash launch.sh -d /dev/ttyUSB1`.
 
 **La mettre à jour**, réparer l'installation, donner plus tard la clé ou la ville : coller de nouveau
-la même ligne. Ce qui est en place n'est pas refait. Les réglages, la mémoire, les images et les
+la même ligne, depuis le même endroit ou depuis le dossier du programme. Ce qui est en place n'est pas refait. Les réglages, la mémoire, les images et les
 services déjà installés ne sont jamais écrasés ; un fichier du programme modifié sur place non plus :
 s'il gêne la mise à jour, elle s'arrête et le dit.
 

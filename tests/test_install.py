@@ -133,8 +133,10 @@ def test_in_place():
 
 
 def test_pasted_line():
-    github, home = os.path.join(BASE, "github"), os.path.join(BASE, "maison", "artifact_101")
-    pasted = f'bash <(cat "{ROOT}/install.sh")'
+    # collée depuis un autre dossier que le dossier personnel : c'est là qu'elle s'installe
+    here = os.path.join(BASE, "maison", "Documents")
+    github, home = os.path.join(BASE, "github"), os.path.join(here, "artifact_101")
+    pasted = f'cd "{here}" && bash <(cat "{ROOT}/install.sh")'
     commit = f'cd "{github}" && git add -A && git commit -qm essai'
     shutil.copytree(ROOT, github, ignore=PRIVATE)
     code, said = bash(f'git init -q "{github}" && {commit}')
@@ -158,6 +160,11 @@ def test_pasted_line():
     code, said = bash(pasted)
     assert not code and "Mise à jour du programme" in said, said
     assert read(home, "README.md").endswith("Du neuf.\n")
+
+    # collée depuis le dossier du programme, elle le met à jour sans en loger un second dedans
+    code, said = bash(f'cd "{home}" && bash <(cat "{ROOT}/install.sh")')
+    assert not code and f"Mise à jour du programme, dans {home}\n" in said, said
+    assert not os.path.exists(os.path.join(home, "artifact_101")), said
 
     # un fait ajouté à la main n'est jamais écrasé
     write(os.path.join(home, "machine", "facts.json"), "\n", "a")

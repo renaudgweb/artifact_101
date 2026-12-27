@@ -3,7 +3,8 @@
 #
 #   u=https://raw.githubusercontent.com/renaudgweb/artifact_101/main/install.sh; bash <(wget -nv -O- $u || curl -fsSL $u)
 #
-# Elle s'installe alors dans ~/artifact_101. Depuis un dossier du programme déjà copié,
+# Elle s'installe alors dans un dossier artifact_101, là où se trouve le terminal ; lancée depuis
+# ce dossier, elle le met à jour. Depuis un dossier du programme déjà copié,
 # `bash install.sh` l'installe sur place, sans rien télécharger d'elle.
 #
 # On peut le relancer quand on veut : ce qui est en place n'est pas refait, et ni les réglages
@@ -56,7 +57,8 @@ packages() {                    # installe les paquets du système qui manquent
 }
 
 download() {                    # la ligne collée : va chercher le programme, ou sa mise à jour
-    local target=$HOME/artifact_101
+    local target=$PWD/artifact_101
+    [ -f machine/agent.py ] && target=$PWD    # lancée depuis le programme : sur place
     if [ ! -e "$target" ]; then
         say "Téléchargement du programme dans $target"
         packages git
