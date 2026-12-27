@@ -1,6 +1,7 @@
 """
 Les réglages de cette machine : ses journaux, les mots qu'elle écarte, son caractère, son
-rythme. Tout tient dans `config.json`, à la racine, que la page écrit et qui n'est pas publié.
+rythme, sa position. Tout tient dans `config.json`, à la racine, que la page écrit et qui n'est
+pas publié.
 
 S'il n'existe pas, il est créé d'après `defaults.json`. Ensuite il fait seul autorité : une
 mise à jour du programme peut changer `defaults.json`, jamais les réglages de quelqu'un.
@@ -151,7 +152,8 @@ def _check(data):
         for i, one in enumerate(ones):
             check(one, ones[:i])
             bool(one["on"])
-    for name, kind in (("personality", str), ("interval", (int, float)), ("per_day", int)):
+    for name, kind in (("personality", str), ("interval", (int, float)), ("per_day", int),
+                       ("position", str)):
         if not isinstance(data.get(name, kind() if callable(kind) else 0), kind):
             raise RuntimeError(f"« {name} » est mal écrit.")
 
@@ -267,6 +269,12 @@ def setting(name, default):
     """Un réglage simple, du même type que sa valeur d'origine `default`."""
     value = current().get(name)
     return default if value is None else type(default)(value)
+
+
+def position():
+    """Où se trouve la machine, « latitude,longitude » : à défaut, la ville de `defaults.json`.
+    Laissée vide, elle se passe du ciel."""
+    return setting("position", origin()["position"])
 
 
 def adjust(**values):

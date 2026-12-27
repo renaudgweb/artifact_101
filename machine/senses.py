@@ -7,23 +7,18 @@ clé), la lune (calculée) et son propre corps (les capteurs que Linux expose).
 Pour brancher un vrai capteur, écrire une fonction qui renvoie {nom: valeur} et
 l'ajouter à `SENSES`.
 
-La météo doit savoir où se trouve la machine : `LIEU=latitude,longitude` dans
-`.env`, qui n'est pas publié. La position est arrondie au dixième de degré, une
+La météo doit savoir où se trouve la machine : `position`, « latitude,longitude »,
+dans `config.json`, qui n'est pas publié. Elle est arrondie au dixième de degré, une
 dizaine de kilomètres, avant de quitter la machine.
 
     python -m machine.senses            # ce qu'elle perçoit maintenant, sans Mistral
 """
 import json
 import math
-import os
 import time
 import urllib.request
 
-from dotenv import load_dotenv
-
-from machine import ROOT, console
-
-_ENV_PATH = os.path.join(ROOT, ".env")
+from machine import config, console
 
 # codes de l'Organisation météorologique mondiale, tels qu'Open-Meteo les emploie
 SKY = {
@@ -48,12 +43,11 @@ J2000 = 946728000            # 1er janvier 2000 à midi, origine des tables
 
 def weather():
     """Le ciel au-dessus de la machine. Données Open-Meteo.com (CC BY 4.0)."""
-    load_dotenv(_ENV_PATH)
-    place = os.environ.get("LIEU")
     try:
-        lat, lon = (round(float(x), 1) for x in place.split(","))
-    except (AttributeError, ValueError):
-        raise RuntimeError("LIEU=latitude,longitude manque dans .env") from None
+        lat, lon = (round(float(x), 1) for x in config.position().split(","))
+    except ValueError:
+        raise RuntimeError("elle ne sait pas où elle se trouve ; pour le lui dire : "
+                           "python -m machine.first_run --ville") from None
     url = ("https://api.open-meteo.com/v1/forecast"
            f"?latitude={lat}&longitude={lon}&timezone=auto&forecast_days=1"
            "&current=weather_code,temperature_2m,wind_speed_10m,pressure_msl"

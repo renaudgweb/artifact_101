@@ -35,7 +35,11 @@ def on_disk():
         return fh.read()
 
 
-def run(*answers, terminal=True):
+def position():
+    return config.setting("position", "")
+
+
+def run(*answers, terminal=True, options=()):
     """Lance la commande et répond à ses questions. Renvoie ce qu'elle a dit."""
     left = list(answers)
 
@@ -48,7 +52,7 @@ def run(*answers, terminal=True):
 
     first_run.input = getpass.getpass = answer
     sys.stdin = type("Clavier", (), {"isatty": lambda self: terminal})()
-    sys.argv = ["first_run"]
+    sys.argv = ["first_run", *options]
     said = io.StringIO()
     with contextlib.redirect_stdout(said):
         first_run.main()
@@ -64,7 +68,7 @@ def main():
     # tout répondre, en se trompant d'abord
     fresh()
     said = run("deux mots", "fausse", " bonne-cle ", "Nulle-Part", "Berlin", "7", "Berlin", "1")
-    assert on_disk() == "MISTRAL_API_KEY=bonne-cle\nLIEU=52.5,13.4\n", on_disk()
+    assert (on_disk(), position()) == ("MISTRAL_API_KEY=bonne-cle\n", "52.5,13.4"), on_disk()
     assert tried == ["fausse", "bonne-cle"], "un texte impossible n'est pas envoyé à Mistral"
     assert "Mistral refuse cette clé" in said and "Tout est en place" in said
     assert "bonne-cle" not in said, "la clé ne s'affiche jamais"
@@ -76,23 +80,44 @@ def main():
     config.adjust(interval=7.0)
     run()
     assert config.setting("interval", 30.0) == 7.0
-    assert on_disk() == "MISTRAL_API_KEY=bonne-cle\nLIEU=52.5,13.4\n"
+    assert (on_disk(), position()) == ("MISTRAL_API_KEY=bonne-cle\n", "52.5,13.4")
+
+    # sauf si l'on veut changer de ville ; passer garde celle d'avant
+    assert "elle garde sa position, 52.5,13.4" in run("", options=["--ville"])
+    assert position() == "52.5,13.4"
+    run("Berlin", "2", options=["--ville"])
+    assert (position(), config.setting("interval", 30.0)) == ("44.5,-71.2", 7.0)
+
+    # absente d'un fichier d'avant, ou vide, elle se demande
+    config.adjust(position=None)
+    assert f"elle garde sa position, {config.origin()['position']}" in run("")
+    config.adjust(position="")
+    assert "Pas de ville" in run("") and "Pas de ville" not in run("Berlin", "1")
 
     # un .env déjà écrit garde tout, même sans retour à la ligne à la fin
-    fresh("# à moi\nAUTRE='a b'\nMISTRAL_API_KEY=ancienne")
-    run("Berlin", "2")
-    assert on_disk() == "# à moi\nAUTRE='a b'\nMISTRAL_API_KEY=ancienne\nLIEU=44.5,-71.2\n"
+    fresh("# à moi\nAUTRE='a b'")
+    run("bonne", "Berlin", "2")
+    assert on_disk() == "# à moi\nAUTRE='a b'\nMISTRAL_API_KEY=bonne\n"
+
+    # un config.json abîmé n'arrête pas l'installation, et n'est pas touché
+    fresh("MISTRAL_API_KEY=x\n")
+    with open(config.PATH, "w", encoding="utf-8") as fh:
+        fh.write("{")
+    said = run(options=["--ville"])
+    assert "La ville attendra" in said and "Tout est en place" in said, said
+    with open(config.PATH, encoding="utf-8") as fh:
+        assert fh.read() == "{"
 
     # une clé laissée vide se demande, et c'est la nouvelle qui compte
-    fresh("MISTRAL_API_KEY=\nLIEU=52.5,13.4\n")
-    run("bonne")
+    fresh("MISTRAL_API_KEY=\n")
+    run("bonne", "")
     assert first_run.dotenv_values(first_run.ENV)["MISTRAL_API_KEY"] == "bonne"
 
     # tout passer, d'un Entrée ou de Ctrl-D : la machine est prête quand même
     fresh()
     said = run("", EOFError)
     assert not os.path.exists(first_run.ENV) and "Tout est en place" in said
-    assert "Pas de clé de Mistral" in said and "Pas de ville" in said
+    assert "Pas de clé de Mistral" in said and position() == config.origin()["position"]
 
     # sans terminal, aucune question
     fresh()

@@ -54,16 +54,20 @@ python -m machine.first_run        # la clé, la ville, puis une vérification
 
 Les polices des fiches sont dans `machine/fonts/` ; DejaVu ne sert qu'aux symboles (∅ ∑ ↺).
 
-La clé et la ville sont gardées dans un fichier `.env`, à la racine. Pour en changer, le corriger
-dans un éditeur de texte :
+La clé est gardée dans un fichier `.env`, à la racine. Pour en changer, le corriger dans un éditeur
+de texte, puis relancer la machine et sa page :
 
 ```
 MISTRAL_API_KEY=…
-LIEU=52.5,13.4
 ```
 
-`LIEU` est la latitude et la longitude de la machine, pour la météo (ici Berlin).
-Sans lui, tout fonctionne, sauf qu'elle ne voit pas le ciel.
+La ville, pour la météo, est avec les autres réglages (partie 5). Pour en changer, sans rien relancer :
+
+```bash
+python -m machine.first_run --ville
+```
+
+Si l'on passe la question à l'installation, elle prend la météo de Saint-Étienne.
 
 ## 2. Vérifier que l'imprimante répond
 
@@ -102,7 +106,7 @@ Toutes les commandes se lancent depuis la racine du projet, environnement activ�
 | `python -m machine.memory` | les dernières fiches ; `--bilan` les compte |
 | `python -m machine.senses` | ce que la machine perçoit en ce moment |
 | `python -m machine.facts` | ce qu'elle pourrait affirmer en ce moment |
-| `python -m machine.first_run` | demande la clé et la ville si elles manquent, vérifie l'installation |
+| `python -m machine.first_run` | demande la clé et la ville si elles manquent, vérifie l'installation ; `--ville` pour changer de ville |
 | `python -m machine.news` | les nouvelles qu'elle a lues, et l'état de chaque journal |
 | `python -m machine.calibration --imprimer` | mire : densités, traits, corps de texte |
 
@@ -188,8 +192,12 @@ pour le retirer. Les accents et les majuscules ne comptent pas.
 Dans `config.json`, à la racine, que la page écrit : il n'y a pas à l'ouvrir. Il est propre à
 chaque machine et n'est pas publié. La première fois, il est créé d'après `machine/defaults.json` ;
 ensuite il fait seul autorité, et une mise à jour du programme n'y touche jamais. Le copier d'un
-ordinateur à l'autre emporte tous les réglages. « Revenir aux journaux d'origine » et « Revenir
-aux mots d'origine » rendent ceux du début.
+ordinateur à l'autre emporte tous les réglages, ville comprise, mais pas la clé. « Revenir aux
+journaux d'origine » et « Revenir aux mots d'origine » rendent ceux du début.
+
+La ville y est sous le nom de `position` : sa latitude et sa longitude. Au départ, c'est
+Saint-Étienne, `"45.4,4.4"` ; l'installation demande la bonne (partie 1). Absente du fichier, c'est
+encore Saint-Étienne ; vide (`""`), la machine se passe du ciel.
 
 Abîmé par une retouche à la main, il n'est pas écrasé : la machine suit la dernière configuration
 lisible, et la page dit à quelle ligne regarder.
@@ -216,7 +224,7 @@ Une fois en place, l'installation n'y touche plus, sauf pour les relancer après
 | Commande | Effet |
 |---|---|
 | `journalctl -u machine -f` | suivre ce qu'elle fait ; Ctrl-C pour cesser de regarder, elle continue |
-| `sudo systemctl restart machine` | la relancer, après un changement dans `.env` |
+| `sudo systemctl restart machine` | la relancer, après un changement de clé dans `.env` |
 | `sudo systemctl stop machine` | l'arrêter jusqu'au prochain démarrage de l'ordinateur |
 
 Pour la page, les mêmes commandes avec `machine-web`.
@@ -340,7 +348,7 @@ sample_artifact.json   la fiche d'exemple
 ```
 
 À côté, hors de git, car propres à chaque machine : `artifacts.db` (sa mémoire), `art/` (ses images),
-`config.json` (ses réglages), `.env` (sa clé et sa ville), `venv/` et `install.log`.
+`config.json` (ses réglages, dont sa ville), `.env` (sa clé), `venv/` et `install.log`.
 
 ## Licence
 

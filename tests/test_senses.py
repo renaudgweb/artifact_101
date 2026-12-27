@@ -7,11 +7,12 @@ Contrôle de ce que perçoit la machine, sans réseau ni Mistral.
 import io
 import json
 import os
+import tempfile
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
-from machine import decider, facts, senses
+from machine import config, decider, facts, memory, senses
 
 # réponse d'Open-Meteo pour Berlin le 2026-12-24, sans les champs inutilisés
 ANSWER = {
@@ -48,9 +49,15 @@ def main():
     def garbled(url, timeout):
         return io.BytesIO(b"<html>maintenance</html>")
 
-    senses.load_dotenv = lambda *_: None            # le vrai .env ne compte pas ici
+    folder = tempfile.mkdtemp()                     # les vrais réglages ne comptent pas ici
+    memory.DB_PATH, config.PATH = (os.path.join(folder, name) for name in ("essai.db", "config.json"))
     urllib.request.urlopen = answering
-    os.environ["LIEU"] = "52.5233, 13.4127"
+    config.adjust(position="")
+    assert "ciel" not in senses.perceive() and not asked, "sans ville, rien n'est demandé"
+    config.adjust(position=None)
+    assert "ciel" in senses.perceive(), "absente du fichier, c'est celle de defaults.json"
+    assert "latitude={}&longitude={}&".format(*config.origin()["position"].split(",")) in asked.pop()
+    config.adjust(position="52.5233, 13.4127")
     seen = senses.perceive()
     assert (seen["ciel"], seen["température_dehors"]) == ("nuages épars", "7 °C"), seen
     assert (seen["lever_du_soleil"], seen["coucher_du_soleil"]) == ("08:16", "15:55"), seen
@@ -61,14 +68,16 @@ def main():
     # un sens en panne n'emporte ni les autres ni la décision
     for place, urlopen in (("52.5,13.4", offline), ("52.5,13.4", garbled),
                            ("Berlin", answering), ("", answering)):
-        os.environ["LIEU"], urllib.request.urlopen = place, urlopen
+        config.adjust(position=place)               # vaut aussitôt, sans rien relancer
+        urllib.request.urlopen = urlopen
         seen = senses.perceive()
         assert "ciel" not in seen and "lune" in seen, (place, seen)
     assert len(asked) == 1, "sans lieu lisible, rien ne doit être envoyé"
 
     # tout arrive jusqu'au décideur
     decider.memory.activity = lambda: {"total": 0, "today": 0, "minutes_since_last": None}
-    os.environ["LIEU"], urllib.request.urlopen = "52.5,13.4", answering
+    config.adjust(position="52.5,13.4")
+    urllib.request.urlopen = answering
     told = decider._format_context(decider.gather_context())
     for line in ("ciel : nuages épars", "lune : ", "minutes depuis la dernière : jamais"):
         assert line in told, told

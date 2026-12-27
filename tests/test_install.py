@@ -92,9 +92,10 @@ def test_in_place():
     assert "systemctl" not in asked(), "sans réponse, pas de service"
 
     # une réinstallation, avec des réglages, des fiches et des services retouchés
-    write(os.path.join(project, ".env"), "MISTRAL_API_KEY=x\nLIEU=52.5,13.4")
+    write(os.path.join(project, ".env"), "MISTRAL_API_KEY=x")
     write(os.path.join(project, "art", "0001_essai.png"), "une fiche")
-    settings = {**json.loads(read(project, "config.json")), "interval": 7, "personality": "Têtue."}
+    settings = {**json.loads(read(project, "config.json")), "interval": 7, "personality": "Têtue.",
+                "position": "52.5,13.4"}
     write(os.path.join(project, "config.json"), json.dumps(settings))
     write(os.path.join(BASE, "service"), project + "\n")
     before = own(project)

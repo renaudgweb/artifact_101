@@ -4,9 +4,10 @@ Les premiers réglages : la clé de Mistral et la ville, que la machine ne peut 
 Prépare aussi ses fichiers, puis vérifie qu'elle sait composer une fiche, sans rien imprimer.
 
 `install.sh` lance cette commande. Elle ne demande que ce qui manque et n'écrase jamais rien :
-on peut la relancer quand on veut.
+on peut la relancer quand on veut. La clé va dans `.env`, la ville dans `config.json`.
 
     python -m machine.first_run
+    python -m machine.first_run --ville     # changer de ville
 """
 import getpass
 import json
@@ -27,7 +28,7 @@ SAMPLE = os.path.join(ROOT, "sample_artifact.json")
 
 
 def keep(name, value):
-    """Ajoute un réglage à la fin de `.env`. Le reste du fichier n'est pas touché."""
+    """Ajoute une ligne à la fin de `.env`. Le reste du fichier n'est pas touché."""
     with open(os.open(ENV, os.O_RDWR | os.O_CREAT | os.O_APPEND, 0o600), "rb+") as fh:
         os.fchmod(fh.fileno(), 0o600)            # la clé ne regarde que son propriétaire
         before = fh.read()
@@ -84,9 +85,11 @@ def towns(name):
 
 
 def ask_town():
+    place = config.position()
     print("\nPour voir le ciel, elle doit savoir où elle se trouve. Le nom de la ville est envoyé à\n"
           "Open-Meteo, qui lui donne la météo ; la position est arrondie à une dizaine de kilomètres.\n"
-          "Entrée pour passer : elle se passera du ciel.")
+          "Entrée pour passer : " + (f"elle garde sa position, {place}." if place else
+                                     "elle se passera du ciel."))
     while name := ask("Ville : "):
         try:
             found = towns(name)
@@ -100,22 +103,30 @@ def ask_town():
             print(f"  {i}. {full}")
         choice = ask("Laquelle ? Son numéro, ou Entrée pour en chercher une autre : ")
         if choice in map(str, range(1, len(found) + 1)):
-            keep("LIEU", found[int(choice) - 1][1])
+            config.adjust(position=found[int(choice) - 1][1])
             print("Ville retenue.")
             return
 
 
 def main():
-    console.parser(__doc__).parse_args()
-    known = dotenv_values(ENV)
-    for name, question, without in (
-            ("MISTRAL_API_KEY", ask_key, "Pas de clé de Mistral : elle ne pourra rien écrire. Pour la "
-                                          "donner plus tard, relance l'installation."),
-            ("LIEU", ask_town, "Pas de ville : elle ne verra pas le ciel.")):
-        if not known.get(name) and sys.stdin.isatty():
-            question()
-        if not dotenv_values(ENV).get(name):
-            print(without)
+    ap = console.parser(__doc__)
+    ap.add_argument("--ville", action="store_true", help="changer de ville")
+    args = ap.parse_args()
+
+    if not dotenv_values(ENV).get("MISTRAL_API_KEY") and sys.stdin.isatty():
+        ask_key()
+    if not dotenv_values(ENV).get("MISTRAL_API_KEY"):
+        print("Pas de clé de Mistral : elle ne pourra rien écrire. Pour la donner plus tard, relance "
+              "l'installation.")
+
+    new = not os.path.exists(config.PATH)        # elle a la ville de `defaults.json`, pas la sienne
+    if config.fault():           # rien ne s'y enregistre, et la ville y est peut-être déjà
+        print(f"config.json ne se lit pas ({config.fault()}). La ville attendra qu'il soit réparé.")
+    else:
+        if (new or args.ville or not config.current().get("position")) and sys.stdin.isatty():
+            ask_town()
+        if not config.position():
+            print("Pas de ville : elle ne verra pas le ciel.")
 
     # `config.json` et la mémoire se créent à la première lecture, jamais par-dessus
     config.current()

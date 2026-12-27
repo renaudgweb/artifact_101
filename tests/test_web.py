@@ -171,7 +171,6 @@ def main():
     folder = tempfile.mkdtemp()
     memory.DB_PATH, config.PATH = (os.path.join(folder, name) for name in ("essai.db", "config.json"))
     memory.ART_DIR = os.path.join(folder, "art")
-    os.environ["LIEU"] = "52.5,13.4"
     os.environ["MISTRAL_API_KEY"] = "clé-secrète"
     sky = {"lever_du_soleil": "08:16", "coucher_du_soleil": "15:55"}
     senses.perceive = lambda: sky
