@@ -8,6 +8,196 @@ textes. Un quart de tour vers la gauche, et il se lit. Une règle y est imprimé
 **ce qui penche est vrai, le reste est rêvé.** Le romain est la voix du modèle de
 langue, qui invente. L'italique est celle des faits, tous vérifiables, avec leur source.
 
+## Comment elle fonctionne
+
+Cette partie se lit sans rien connaître à la programmation. Pour installer la machine tout de suite, passer
+à la [partie 1](#1-installation).
+
+### À quoi elle sert
+
+À rien d'utile, et c'est voulu : elle fabrique de petites œuvres de papier. Reliée à une imprimante à tickets,
+comme celles des caisses de magasin, elle se demande de temps en temps si elle a quelque chose à dire. Si oui,
+elle invente une fiche et l'imprime. Sinon, elle se tait jusqu'à la fois suivante. On peut aussi lui en
+demander une.
+
+Une fiche mêle des faits réels et une histoire inventée à partir d'eux. En voici un extrait, pris dans la fiche
+d'exemple livrée avec le programme :
+
+> *1802. Luke Howard donne aux nuages leurs noms latins : cumulus, stratus, cirrus.
+> (Wikipédia, « Luke Howard »)*
+>
+> Les nuages ont été rendus à leur propriétaire, pliés, avec une étiquette au nom de personne.
+
+La première phrase penche : elle est vraie, et donne sa source. La seconde est droite : elle est rêvée. Le mot
+géant de cette fiche est SILENCE, le dernier d'une phrase de l'histoire, « Rien n'est tombé, sauf le silence. »
+
+### Le parcours d'une fiche
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 340}}}%%
+flowchart TD
+    reveil(["Toutes les 30 minutes,<br/>la machine s'interroge"])
+    demande(["Quelqu'un demande une fiche<br/>sur sa page"])
+    plafond{"Déjà 12 fiches<br/>aujourd'hui ?"}
+    monde[/"Heure, météo, lune,<br/>chaleur de l'ordinateur"/]
+    regarde["1 · Elle regarde autour d'elle"]
+    envie{"2 · A-t-elle quelque<br/>chose à dire ?"}
+    sources[/"Journaux, Wikipédia,<br/>son recueil de faits"/]
+    faits["3 · Elle réunit une quinzaine<br/>de faits, avec leur source"]
+    reve["4 · Le modèle de langue choisit des faits<br/>et invente une histoire autour"]
+    tri["5 · Le programme écarte tout passage<br/>qui contient un chiffre ou un nom propre"]
+    image["6 · Il compose l'image de la fiche"]
+    memoire[("7 · La fiche est gardée<br/>en mémoire")]
+    clic(["Quelqu'un touche<br/>« L'imprimer »"])
+    imprime{"8 · L'imprimante<br/>répond-elle ?"}
+    fiche(["La fiche sort,<br/>le papier est coupé"])
+    attente["La fiche reste en mémoire,<br/>« non imprimée »"]
+    repos["9 · Elle se repose 30 minutes,<br/>relit les journaux, puis recommence"]
+
+    reveil --> plafond
+    plafond -- "non" --> regarde
+    plafond -- "oui" --> repos
+    demande -- "un sujet, ou rien" --> regarde
+    monde -.-> regarde
+    regarde -- "d'elle-même" --> envie
+    regarde -- "sur demande" --> faits
+    envie -- "oui, et un sujet" --> faits
+    envie -- "non, et elle note pourquoi" --> repos
+    sources -.-> faits
+    faits -- "une liste numérotée" --> reve
+    reve -- "un titre, quatre passages" --> tri
+    tri -- "trois passages au plus" --> image
+    image -- "une image en noir et blanc" --> memoire
+    memoire -- "d'elle-même" --> imprime
+    memoire -- "sur demande" --> clic
+    clic --> imprime
+    imprime -- "oui" --> fiche
+    imprime -- "non" --> attente
+    attente -. "plus tard" .-> clic
+    fiche -. "d'elle-même" .-> repos
+    attente -. "d'elle-même" .-> repos
+
+    classDef machine fill:#fff,stroke:#000,color:#000
+    classDef personne fill:#000,stroke:#fff,color:#fff
+    classDef resultat fill:#fff,stroke:#888,color:#000,stroke-width:6px
+    class reveil,plafond,monde,regarde,envie,sources,faits,reve,tri,image,memoire,imprime,attente,repos machine
+    class demande,clic personne
+    class fiche resultat
+```
+
+**Lire le schéma** : les cases noires sont ce que fait une personne, les blanches ce que fait la machine. Un
+losange est une question. Une case penchée apporte des faits, comme l'italique des fiches. Le cadre épais est le
+résultat. « D'elle-même » est le chemin que suit la machine quand elle vit seule, « sur demande » celui d'une
+fiche que quelqu'un lui a demandée.
+
+**Le départ.** Il y en a deux. Seule, la machine s'interroge dès qu'on la lance, puis après chaque repos de
+30 minutes. Elle ne crée pas plus de 12 fiches par jour : au-delà, elle attend le lendemain. Ces deux nombres se
+règlent. Ou bien quelqu'un lui demande une fiche sur sa page, avec un sujet ou non : elle l'écrit alors sans se
+demander si elle en a envie, même si les 12 sont atteintes. Cette fiche compte dans le total du jour. Tout peut
+aussi se faire depuis un terminal, avec les commandes de la [partie 4](#4-utiliser-le-projet).
+
+1. **Regarder autour d'elle.** Elle relève l'heure, la météo, la lune, la chaleur de son ordinateur, et depuis
+   combien de temps elle n'a rien créé.
+2. **Décider.** Elle confie ces relevés à un *modèle de langue*, un programme qui sait écrire, joint par Internet.
+   Il répond oui ou non, et pourquoi. Si c'est oui, il propose trois sujets, et le programme garde celui qui
+   ressemble le moins aux dernières fiches. Si c'est non, la raison va dans son journal.
+3. **Réunir des faits.** Des titres de presse, un événement arrivé le même jour une autre année, des relevés de
+   l'instant, des faits de son recueil. Aucun n'est écrit par le modèle.
+4. **Rêver.** Le modèle reçoit ces faits numérotés. Il écrit un titre, quatre courts passages qui partent chacun
+   d'un fait, une phrase dont un mot deviendra géant, et une consigne absurde pour finir.
+5. **Vérifier.** Un chiffre ou un nom propre dans un passage inventé pourrait passer pour une information : le
+   programme écarte ce passage. Il en garde trois au plus, et place les faits lui-même, tels quels.
+6. **Composer.** Il cherche l'origine du mot géant au Wiktionnaire, puis dessine la fiche : le mot, les textes,
+   la nuit selon l'heure, la plante selon la longueur du silence.
+7. **Garder.** La fiche entre en mémoire avant d'être imprimée. Elle existe donc même si l'imprimante est éteinte.
+8. **Imprimer.** Une fiche que la machine a voulue s'imprime toute seule. Une fiche demandée attend qu'on touche
+   « L'imprimer ». L'imprimante est interrogée avant et après : si tout va bien les deux fois, la fiche est
+   marquée « imprimée ».
+9. **Se reposer.** Que la fiche soit sortie ou non, la machine attend le tour suivant. Pendant ce temps, elle
+   relit les journaux et, tous les trente jours, renouvelle son recueil de faits.
+
+**Quand quelque chose tombe en panne**, la machine ne s'arrête pas : elle le note dans son journal et continue.
+
+- Une source de faits se tait, la météo par exemple : elle s'en passe.
+- Le modèle ne répond pas : elle s'adresse au suivant, si l'on en a mis plusieurs en service. Si aucun ne répond,
+  ou s'il n'y a pas d'Internet, il n'y a pas de fiche cette fois-là : elle se repose, puis recommence.
+- L'imprimante ne répond pas : la fiche reste en mémoire, « non imprimée ». La machine ne réessaie pas
+  d'elle-même ; on l'imprime plus tard, depuis la page.
+
+### Ce qui entre, ce qui sort
+
+| Ce qu'on lui donne | Est-ce obligatoire ? |
+|---|---|
+| la clé d'un modèle de langue | oui, sans elle la machine ne peut rien écrire |
+| sa ville, pour la météo | non ; sans réponse, c'est Saint-Étienne |
+| un sujet de fiche | non ; elle en trouve un |
+| ses réglages : rythme, caractère, journaux, mots écartés | non ; tout est déjà réglé au départ |
+
+Le reste, elle va le chercher elle-même : la [partie 7](#7-doù-vient-ce-qui-penche) dit où, et ce qu'elle envoie
+à l'extérieur.
+
+| Ce qu'elle produit | Où le trouver |
+|---|---|
+| une fiche de papier, d'environ 35 cm | à la sortie de l'imprimante |
+| la même fiche, en image | sur sa page, et dans le dossier `art/` |
+| le texte de la fiche, ses faits et leurs sources | sur sa page |
+| un journal : ce qu'elle a fait, pourquoi elle s'est tue, ce qui est tombé en panne | sur sa page |
+
+### Ses parties
+
+Il y a deux programmes. **La machine** décide, fait écrire et imprime. **Sa page**, qui s'ouvre dans un
+navigateur, montre les fiches, permet d'en demander et de tout régler. Ils partagent la même mémoire et les mêmes
+réglages, mais l'un peut tourner sans l'autre. Tous deux se servent de ces parties :
+
+| Partie | Son rôle |
+|---|---|
+| ses sens | relever l'heure, la météo, la lune, la chaleur de l'ordinateur |
+| ses lectures | lire les titres des journaux, et écarter les drames |
+| ses faits | tenir le recueil, interroger Wikipédia, proposer de quoi partir |
+| ses voix | parler aux modèles de langue, et passer au suivant quand l'un tombe en panne |
+| la composition | transformer les textes en une image, prête à imprimer |
+| sa mémoire | garder les fiches, le journal et les nouvelles, pour ne pas se répéter |
+| l'impression | envoyer l'image à l'imprimante, une fiche à la fois |
+
+Le nom des fichiers est à la fin, dans « [Où se trouve quoi](#où-se-trouve-quoi) ».
+
+### Quelques mots
+
+| Mot | Ce qu'il veut dire ici |
+|---|---|
+| modèle de langue | un programme qui écrit des textes, comme ceux de Mistral ou d'OpenAI ; il tourne chez son fournisseur, pas sur l'ordinateur |
+| clé | une longue suite de signes, personnelle, qui ouvre l'accès à un modèle ; elle se garde secrète, et l'usage peut être payant |
+| journal | deux sens : *le journal* de la machine, où elle note ce qui lui arrive ; *les journaux*, la presse qu'elle lit |
+| terminal | la fenêtre où l'on tape des commandes ; on y colle une ligne, puis on appuie sur Entrée |
+| flux RSS | la liste des derniers titres qu'un journal publie, faite pour être lue par un programme |
+| service | un programme que l'ordinateur lance tout seul en s'allumant |
+| port série | la prise par où l'ordinateur parle à l'imprimante, ici à travers un adaptateur USB |
+
+## S'en servir, dans l'ordre
+
+1. **Réunir ce qu'il faut** : un ordinateur sous Linux, Internet et une clé. La liste exacte est en
+   [partie 1](#1-installation). L'imprimante peut venir plus tard.
+2. **Installer** : une ligne à coller dans un terminal, puis quelques questions ([partie 1](#1-installation)). Si
+   l'installation demande de redémarrer l'ordinateur, le faire avant d'imprimer.
+3. **Essayer l'imprimante**, si on en a une : vérifier qu'elle répond
+   ([partie 2](#2-vérifier-que-limprimante-répond)), puis imprimer la fiche d'exemple
+   ([partie 3](#3-imprimer-une-première-fiche)). Ni l'un ni l'autre ne demande de clé.
+4. **Lancer la machine** : « Machine à artefacts », dans le menu des applications. Sa page s'ouvre dans le
+   navigateur. La fenêtre du terminal doit rester ouverte : la fermer arrête tout, sauf si la machine vit déjà
+   seule (point 9).
+5. **Demander une première fiche** : sur « Le rouleau », écrire un sujet, par exemple « un parapluie oublié », ou
+   laisser vide, puis toucher « Demander ». La page montre le travail en cours, puis la fiche.
+6. **La lire, puis l'imprimer** : « Tourner la fiche » couche le papier pour lire son mot géant, « L'imprimer »
+   l'envoie à l'imprimante.
+7. **La laisser décider** : il n'y a plus rien à faire. « Le rouleau » dit quand elle s'interrogera de nouveau,
+   « Le journal » ce qu'elle a fait, et pourquoi elle s'est tue.
+8. **La régler**, si on le souhaite : son rythme et son caractère d'abord, puis ses journaux et ses voix
+   ([partie 5](#5-ouvrir-sa-page)).
+9. **La faire vivre seule**, dès que l'ordinateur s'allume, sans fenêtre à garder ouverte
+   ([partie 6](#6-la-laisser-vivre-seule)).
+
+Si rien ne sort, ou si un message inquiète, la [partie 8](#8-si-rien-ne-sort) dit quoi vérifier.
+
 ## 1. Installation
 
 **Ce qu'il faut** : un ordinateur sous Debian 12, Ubuntu 22.04, Linux Mint 21, Raspberry Pi OS, ou
