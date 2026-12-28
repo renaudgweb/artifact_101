@@ -8,13 +8,14 @@ comprend de ses réponses et de ses pannes, et vers qui l'on se tourne ensuite.
 import json
 import os
 import re
+import sys
 import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 
-from machine import config, console, decider, generator, llm, memory
+from machine import config, console, decider, generator, llm, make_card, memory
 
 KEY = "cle-tres-secrete-42"
 GOOD = {"should_print": True, "reason": "Il pleut.", "concepts": ["un phare"]}
@@ -298,6 +299,17 @@ def test_alone():
     assert [(one.id, model) for one, model in llm.ready(first="openai:gpt:libre")][0] == ("openai", "gpt:libre")
     assert [model for _, model in llm.ready(first="ministral-8b")] == ["ministral-8b", "grand"]
     assert [model for _, model in llm.ready(first="grand")] == ["grand"]
+
+    # make_card la transmet aussi
+    def told(*_, model="", **__):
+        raise RuntimeError(f"demandé à {model}")
+    generate, generator.generate = generator.generate, told
+    gather, decider.gather_context = decider.gather_context, dict
+    argv, sys.argv = sys.argv, ["make_card", "--inventer", "--oublier", "-m", "openai:gpt"]
+    try:
+        assert failure(make_card.main) == "demandé à openai:gpt"
+    finally:
+        generator.generate, decider.gather_context, sys.argv = generate, gather, argv
 
 
 def test_models():

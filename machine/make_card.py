@@ -9,7 +9,7 @@ Compose une fiche et l'imprime au besoin.
 import json
 import sys
 
-from machine import console, field_note, memory, printer
+from machine import console, field_note, llm, memory, printer
 
 DEFAULT_JSON = "sample_artifact.json"
 
@@ -29,13 +29,14 @@ def main():
     ap.add_argument("--seuil", type=int, default=field_note.THRESHOLD,
                     help="de 0 à 255 : plus il est haut, plus les lettres sortent "
                          "grasses (d'ordinaire %(default)s)")
+    llm.add_model(ap)
     printer.add_port(ap)
     args = ap.parse_args()
 
     if args.inventer:
         from machine import decider, generator
         data = generator.generate(
-            decider.gather_context(),
+            decider.gather_context(), model=args.modele,
             avoid=None if args.oublier else memory.recent_summaries())
         if args.oublier:
             data["number"] = None        # hors mémoire, elle n'a pas de rang
