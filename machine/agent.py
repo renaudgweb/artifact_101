@@ -94,13 +94,25 @@ def run_once(args):
 def rest():
     """Attend le cycle suivant. L'intervalle est relu sans cesse : un réglage fait depuis
     la page vaut tout de suite, sans attendre la fin de l'ancien. Les journaux se relisent
-    et les faits se renouvellent pendant ce temps-là."""
-    began = time.monotonic()
-    memory.adjust(resting_since=time.time())
-    while time.monotonic() - began < interval() * 60:
-        news.refresh()
-        refresh.refresh()
-        time.sleep(5)
+    et les faits se renouvellent pendant ce temps-là. Une panne n'écourte pas l'attente : le
+    cycle suivant interroge le modèle, et chaque question se paie."""
+    began, since, told = time.monotonic(), time.time(), ""
+    while True:
+        pause = 5
+        try:
+            if time.monotonic() - began >= interval() * 60:
+                return
+            if since:
+                memory.adjust(resting_since=since)
+                since = None
+            news.refresh()
+            refresh.refresh()
+        except Exception as exc:
+            pause, why = 60, console.report(exc)
+            if why != told:
+                log(f"repos troublé : {why}")
+                told = why
+        time.sleep(pause)
 
 
 def awake():
@@ -143,11 +155,7 @@ def main():
         except Exception as exc:
             # une panne passagère ne doit pas arrêter la machine
             log(f"cycle en erreur : {console.report(exc)}")
-        try:
-            rest()
-        except Exception as exc:
-            log(f"repos écourté : {console.report(exc)}")
-            time.sleep(60)
+        rest()
 
 
 if __name__ == "__main__":

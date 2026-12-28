@@ -104,7 +104,7 @@ def _named(one, others):
     name = one["name"]
     if not isinstance(name, str) or not 0 < len(name.strip()) <= NAME_MAX:
         raise RuntimeError(f"Il faut un nom, de {NAME_MAX} signes au plus.")
-    if not {ord(c) for c in field_note.french(name)} <= field_note._true(24).coverage:
+    if not field_note.printable(name):
         raise RuntimeError("Ce nom contient un signe que l'imprimante ne sait pas écrire.")
     if any(fold(name) == fold(other["name"]) for other in others):
         raise RuntimeError(f"« {name} » existe déjà.")

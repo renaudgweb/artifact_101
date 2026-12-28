@@ -87,7 +87,7 @@ def _root(body):
 
 def _parse(body):
     """Les nouvelles d'un flux qui tiendraient sur une fiche, dans son ordre."""
-    now, drawable, items = datetime.now(), field_note._true(24).coverage, []
+    now, items = datetime.now(), []
     for item in list(_root(body).iter("item"))[:READ]:
         title, summary = (_plain(item.findtext(tag)) for tag in ("title", "description"))
         url = (item.findtext("link") or "").strip()
@@ -98,7 +98,7 @@ def _parse(body):
             when = None                    # certains ne datent pas leurs titres
         if (not title or len(title) > LONGEST or not re.match(r"https?://", url)
                 or (when and when > now)
-                or not {ord(c) for c in field_note.french(title)} <= drawable):
+                or not field_note.printable(title)):
             continue
         items.append({
             "url": url, "title": title + ("" if title[-1] in ".!?…»" else "."),

@@ -31,7 +31,7 @@ from itertools import cycle, islice, zip_longest
 from unicodedata import normalize
 
 from machine import ROOT, config, console, memory, news, senses
-from machine.field_note import HOLLOW, _true, french, span
+from machine.field_note import HOLLOW, printable, span
 
 # le recueil du début, publié avec le programme, et celui de cette machine, qui se renouvelle
 ORIGIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "facts.json")
@@ -360,8 +360,7 @@ def flaw(fact):
         return "il n'a pas de source"
     if not 0 < len(fact["text"]) <= news.LONGEST or fact["text"][-1] not in ".?!»":
         return "il est trop long, ou inachevé"
-    shown = french(fact.get("figure", "") + fact["text"] + fact["source"])
-    if not {ord(c) for c in shown} <= _true(24).coverage:
+    if not printable(fact.get("figure", "") + fact["text"] + fact["source"]):
         return "l'imprimante ne sait pas l'écrire"
     return ""
 

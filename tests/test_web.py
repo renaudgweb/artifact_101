@@ -9,6 +9,7 @@ import base64
 import json
 import os
 import re
+import sqlite3
 import tempfile
 import threading
 import time
@@ -420,6 +421,78 @@ def password(client, ok):
     assert client.post("/fiches/99/imprimer", headers=ok).status_code == 404, "sans mot de passe"
 
 
+def entrance(client):
+    """Seule la maison entre. Werkzeug vide `request.host` quand un nom lui déplaît : un site piégé
+    dont le nom porte un « _ » ne doit pas y gagner."""
+    for host, code in {
+            "localhost": 200, "localhost:8000": 200, "192.168.1.20:8000": 200, "[::1]:8000": 200, "": 200,
+            "raspberrypi": 200, "ma_machine": 200, "ma_machine.local:8000": 200,
+            "piege.example.com": 403, "piege_x.example.com": 403, "piege~.example.com:8000": 403,
+            "piege.example.com:99999": 403, "[": 403, "a]b": 403}.items():
+        for path in ("/", "/reglages"):
+            page = client.get(path, environ_overrides={"HTTP_HOST": host})
+            assert page.status_code == code, (host, path, page.status_code)
+    # une machine dont le nom porte un « _ » se commande ; un site piégé, non, même anonyme
+    for host, origin, code in (("ma_machine.local:8000", "http://ma_machine.local:8000", 404),
+                               ("ma_machine.local:8000", "http://piege.example.com", 403),
+                               ("piege_x.example.com", "http://piege_x.example.com", 403),
+                               ("piege_x.example.com", "null", 403)):
+        page = client.post("/fiches/99/imprimer", headers={"Origin": origin},
+                           environ_overrides={"HTTP_HOST": host})
+        assert page.status_code == code, (host, origin, page.status_code)
+
+
+def troubles(client, ok):
+    """Une base qui se dérobe un instant ne bloque rien ensuite, et la panne va au journal."""
+    def locked(*_a, **_k):
+        raise sqlite3.OperationalError("database is locked")
+
+    scatter, web._scatter = web._scatter, locked
+    assert client.post("/demander", data={"sujet": "perdu"}, headers=ok).status_code == 500
+    web._scatter = scatter
+    assert not web._busy.locked(), "plus rien ne pourrait être demandé"
+
+    done = threading.Event()
+    quiet, news.refresh, refresh.refresh = news.refresh, locked, done.set
+    web._sky["read"] = 0
+    web._world()
+    assert done.wait(5), "une panne des journaux ne prive pas les faits de leur tour"
+    news.refresh = refresh.refresh = quiet
+    assert "database is locked" in memory.journal(1)[0]["line"]
+
+    for path in ("/fiches/{}", "/fiches/{}.png"):
+        assert client.get(path.format("9" * 30)).status_code == 404, path
+    assert client.get("/?avant=" + "9" * 30).status_code == 200
+
+
+def diary(client):
+    """Le journal se remonte de page en page sans rien perdre ni répéter, même quand une page
+    s'arrête au milieu d'une seconde."""
+    kept, memory.DB_PATH = memory.DB_PATH, memory.DB_PATH + ".journal"
+
+    def pages(lines):
+        conn = memory.connect()
+        with conn:
+            conn.execute("DELETE FROM journal")
+            conn.executemany("INSERT INTO journal VALUES (?, ?)", lines)
+        conn.close()
+        path, seen = "/journal", []
+        while path:
+            page = client.get(path).text
+            seen.append(re.findall(r"ligne (\d+)\b", page))
+            assert seen[-1], f"{path} est vide"
+            path = (re.search(r'href="(/journal\?avant=[^"]+)"', page) or [None, None])[1]
+        return seen
+
+    for count, sizes in ((450, [198, 198, 54]), (200, [200]), (201, [198, 3])):
+        lines = [(f"2026-01-01T10:{i // 3 // 60:02}:{i // 3 % 60:02}", f"ligne {i:03}") for i in range(count)]
+        seen = pages(lines)
+        assert sorted(sum(seen, [])) == [f"{i:03}" for i in range(count)], (count, [len(one) for one in seen])
+        assert [len(one) for one in seen] == sizes, [len(one) for one in seen]
+    assert [len(one) for one in pages([("2026-01-01T10:00:00", f"ligne {i}") for i in range(200)])] == [200]
+    memory.DB_PATH = kept
+
+
 def main():
     folder = tempfile.mkdtemp()
     memory.DB_PATH, config.PATH, config.ENV = (
@@ -536,6 +609,9 @@ def main():
     assert generator.instructions("").startswith(generator.PERSONALITY)
     assert agent.interval() == 7.5
 
+    entrance(client)
+    troubles(client, ok)
+    diary(client)
     readings(client, ok)
     voices(client, ok)
     settings(client, ok)

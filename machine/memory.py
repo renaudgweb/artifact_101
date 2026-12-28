@@ -84,6 +84,7 @@ def _slug(text, max_len=40):
 
 def save(card, image_path=None):
     """Enregistre une fiche. Renvoie (id, chemin de l'image archivée)."""
+    title = card.get("title") or "Sans titre"        # comme sur le papier
     conn = connect()
     with conn:
         cur = conn.execute(
@@ -91,7 +92,7 @@ def save(card, image_path=None):
             " VALUES (?, ?, ?, ?)",
             (
                 datetime.now().isoformat(timespec="seconds"),
-                card.get("title", "Sans titre"),
+                title,
                 card.get("concept", ""),
                 json.dumps(card, ensure_ascii=False),
             ),
@@ -100,7 +101,7 @@ def save(card, image_path=None):
 
     archived = None
     if image_path and os.path.exists(image_path):
-        archived = archive_image(image_path, artifact_id, card.get("title", ""))
+        archived = archive_image(image_path, artifact_id, title)
         with conn:
             conn.execute("UPDATE artworks SET image_path = ? WHERE id = ?",
                          (archived, artifact_id))
@@ -130,7 +131,7 @@ def recent(limit=10, before=None):
     conn = connect()
     rows = conn.execute(
         "SELECT * FROM artworks WHERE id < ? ORDER BY id DESC LIMIT ?",
-        (before or 1 << 62, limit)
+        (min(before or 1 << 62, 1 << 62), limit)
     ).fetchall()
     conn.close()
     return rows
@@ -139,7 +140,8 @@ def recent(limit=10, before=None):
 def card(artifact_id):
     """Une fiche, ou None."""
     conn = connect()
-    row = conn.execute("SELECT * FROM artworks WHERE id = ?", (artifact_id,)).fetchone()
+    # SQLite refuse un nombre démesuré ; aucune fiche ne porte le nº 2^62
+    row = conn.execute("SELECT * FROM artworks WHERE id = ?", (min(artifact_id, 1 << 62),)).fetchone()
     conn.close()
     return row
 
@@ -195,7 +197,7 @@ def recent_summaries(limit=12):
 def recent_notes(limit=20):
     """Informations déjà imprimées, pour ne pas les ressortir de sitôt."""
     cards = (json.loads(r["content"]) for r in recent(limit))
-    return {note["text"] for card in cards for note in card.get("notes", ())}
+    return {note["text"] for card in cards for note in card.get("notes") or ()}
 
 
 def claim_feeds(urls, now, until):

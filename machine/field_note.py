@@ -164,6 +164,11 @@ def french(text):
                   r"|juil|août|sept|octo|nove|déce)|(?<=\bh) (?=\d)", "\xa0", text)
 
 
+def printable(text):
+    """Vrai si l'imprimante sait écrire ce texte, dans la voix des faits."""
+    return {ord(c) for c in french(text)} <= _true(24).coverage
+
+
 def _words(text):
     return re.findall(r"[^ \n]+", text)       # pas split(), qui coupe à l'insécable
 

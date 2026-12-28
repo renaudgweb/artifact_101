@@ -54,7 +54,10 @@ app.config.update(port=printer.DEFAULT_DEVICE, vitesse=printer.DEFAULT_BAUD,
 def _at_home(host):
     """Vrai pour une adresse chiffrée ou un nom de la maison. Un site d'Internet qui se
     ferait passer pour la machine (« DNS rebinding ») arriverait avec un vrai nom."""
-    name = urlsplit("//" + host).hostname or ""
+    try:
+        name = urlsplit("//" + host).hostname or ""
+    except ValueError:                          # un crochet de travers
+        return False
     try:
         return bool(ipaddress.ip_address(name))
     except ValueError:
@@ -68,8 +71,10 @@ FREE = {"ask", "print_it"}
 @app.before_request
 def _guard():
     origin = request.headers.get("Origin")
-    if not _at_home(request.host) or (
-            request.method == "POST" and origin and urlsplit(origin).netloc != request.host):
+    # Werkzeug vide `request.host` quand un nom lui déplaît, comme « a_b.example.com »
+    host = request.host or request.headers.get("Host", "")
+    if not _at_home(host) or (
+            request.method == "POST" and origin and urlsplit(origin).netloc != host):
         abort(403)
     if request.method == "POST" and request.endpoint not in FREE and (
             word := config.secret("MOT_DE_PASSE")):
@@ -101,9 +106,10 @@ _work = {"told": "", "since": "", "then": "/", "failure": "", "fact": None}
 def _start(told, task):
     """Lance `task` à part et renvoie vers l'attente. Pendant ce temps, une autre demande
     ne lance rien : deux clics n'impriment pas deux fiches."""
+    fact = _scatter(1)[0]        # lit la base : une panne ici ne doit pas laisser le verrou pris
     if _busy.acquire(blocking=False):
         _work.update(told=told, since=datetime.now().isoformat(timespec="seconds"),
-                     failure="", fact=_scatter(1)[0])
+                     failure="", fact=fact)
 
         def run():
             try:
@@ -129,8 +135,8 @@ def _world():
     dont c'est l'heure, et les faits s'ils doivent se renouveler : la page n'attend jamais."""
     def look():
         _sky.update(seen=senses.perceive())
-        news.refresh()
-        refresh.refresh()
+        senses.attempt("l'actualité", news.refresh, None)
+        senses.attempt("les faits", refresh.refresh, None)
 
     if time.time() - _sky["read"] > 900:
         _sky["read"] = time.time()
@@ -169,11 +175,18 @@ def _scatter(count, avoid=()):
     return random.sample(seeds, len(seeds))
 
 
+def _paper(row):
+    """L'image d'une fiche : sa largeur et sa hauteur en points, et sa longueur en centimètres."""
+    path = os.path.join(ROOT, row["image_path"] or "")
+    width, height = Image.open(path).size if os.path.isfile(path) else (0, 0)
+    # l'ancienne imprimante, plus étroite, avait des points plus petits
+    return width, height, height / (70.87 if width == field_note.PRINT_WIDTH else 79.9)
+
+
 def _view(row):
     """Une fiche de la mémoire, prête à être montrée."""
     data, when = json.loads(row["content"]), datetime.fromisoformat(row["created_at"])
-    path = os.path.join(ROOT, row["image_path"] or "")
-    width, height = Image.open(path).size if os.path.isfile(path) else (0, 0)
+    width, height, cm = _paper(row)
     ruin = width == field_note.PRINT_WIDTH
     # les fiches d'avant le 27 décembre 2026 ne portent pas l'adresse de leurs faits, tous du début
     sources = {fact["text"]: fact["url"] for fact in facts.origin()}
@@ -181,7 +194,7 @@ def _view(row):
         "id": row["id"], "title": row["title"], "printed": row["printed"], "when": when,
         "day": _day(when), "hour": _hour(when), "width": width, "height": height,
         # l'ancienne imprimante sortait des bandes plus étroites, de 48 mm au lieu de 72
-        "scale": 1 if ruin else 2 / 3, "cm": height / (70.87 if ruin else 79.9),
+        "scale": 1 if ruin else 2 / 3, "cm": cm,
         "word": field_note.giant(data) if ruin else "",
         "dreams": [*field_note._as_paragraphs(data.get("text")), data.get("emphasis"),
                    data.get("closing")],
@@ -237,8 +250,8 @@ def roll():
     activity = memory.activity()
     end = None
     if len(rows) <= BY_PAGE:
-        paper = [_view(row) for row in memory.recent(1 << 30) if row["printed"]]
-        end = {"printed": len(paper), "cm": sum(card["cm"] for card in paper)}
+        paper = [_paper(row)[2] for row in memory.recent(1 << 30) if row["printed"]]
+        end = {"printed": len(paper), "cm": sum(paper)}
     state, due = _next_question()
     since = memory.recent(1)
     return render_template(
@@ -308,7 +321,11 @@ def waiting():
 @app.get("/journal")
 def journal():
     before = request.args.get("avant", "~")
-    rows = memory.journal(200, before=before)
+    rows = memory.journal(201, before=before)
+    cut = rows[200]["at"] if len(rows) > 200 else None
+    if cut:
+        # la page suivante repart d'une seconde : celle où l'on s'arrête y passe tout entière
+        rows = [row for row in rows[:200] if row["at"] != cut] or rows[:200]
     days = {}
     for row in rows:
         when = datetime.fromisoformat(row["at"])
@@ -316,7 +333,7 @@ def journal():
             {"hour": _hour(when), "place": (when.hour * 60 + when.minute) / 1440,
              "voices": _voices(row["line"])})
     return render_template("journal.html", days=days, seeds=_scatter(len(days)),
-                           older=rows[-1]["at"] if len(rows) == 200 else None)
+                           older=rows[-1]["at"] if cut else None)
 
 
 @app.route("/caractere", methods=["GET", "POST"])
