@@ -67,6 +67,7 @@ button {
   a:not(.bande):hover, button:hover, label[for=tour]:hover { color: #fff; background: #000; }
 }
 button:active { color: #fff; background: #000; }
+button:disabled { color: inherit; background: none; cursor: default; }     /* il n'obéit plus */
 :focus-visible { outline: 3px solid #000; outline-offset: 4px; }
 [aria-current] { background-size: 100% 6px; }
 input, textarea, select {
@@ -258,7 +259,7 @@ ul, dl, dd { margin: 0; padding: 0; list-style: none; }
 .essaye { font-size: 1.45rem; line-height: 1.45; margin-top: 1.4rem; }
 .essaye, .pres { scroll-margin-top: 45vh; }
 .voix .phrase { margin: 1rem 0 .8rem; max-width: 62rem; }
-.voix .phrase [type=checkbox] { width: 1.35rem; margin-right: .3rem; }
+.phrase [type=checkbox] { width: 1.35rem; margin-right: .3rem; }
 .voix select { font-size: 1.2rem; max-width: min(100%, 24rem); }
 .voix > p:not(.gestes) { max-width: 58ch; margin: 1.2rem 0; }
 .muettes li, .villes li, .versions li { padding-top: .8rem; }
@@ -266,6 +267,9 @@ ul, dl, dd { margin: 0; padding: 0; list-style: none; }
 .portes dt { font: 400 italic 2.4rem/1.1 Mur, Georgia, serif; }
 .portes dd { margin: .4rem 0 1.6rem; }
 .reglages > h2 { margin: 1.5rem 0 1rem; }
+#renouvellement { margin-top: 2.4rem; max-width: 58ch; }
+#renouvellement dl { display: grid; grid-template-columns: max-content 1fr; gap: .3rem 1.4rem; margin: 1.2rem 0; }
+#renouvellement [data-panne] { border-left: 8px solid; padding-left: .8rem; }
 
 .phrase .large { width: auto; max-width: 100%; text-align: left; }
 .phrase [type=number] { width: 4.6em; }

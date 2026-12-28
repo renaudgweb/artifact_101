@@ -35,7 +35,7 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.serving import make_server
 
 from machine import (ROOT, agent, config, console, decider, facts, field_note, generator, llm,
-                     memory, news, printer, senses)
+                     memory, news, printer, refresh, senses)
 
 BY_PAGE = 12
 SUBJECT_MAX, PERSONALITY_MAX = 120, 3000
@@ -126,10 +126,11 @@ _sky = {"read": 0, "seen": {}}
 
 def _world():
     """Ce que la machine perçoit. Relu tous les quarts d'heure, à part, avec les journaux
-    dont c'est l'heure : la page n'attend jamais ni la météo ni les nouvelles."""
+    dont c'est l'heure, et les faits s'ils doivent se renouveler : la page n'attend jamais."""
     def look():
         _sky.update(seen=senses.perceive())
         news.refresh()
+        refresh.refresh()
 
     if time.time() - _sky["read"] > 900:
         _sky["read"] = time.time()
@@ -174,7 +175,8 @@ def _view(row):
     path = os.path.join(ROOT, row["image_path"] or "")
     width, height = Image.open(path).size if os.path.isfile(path) else (0, 0)
     ruin = width == field_note.PRINT_WIDTH
-    sources = {fact["text"]: fact["url"] for fact in facts.collection()}
+    # les fiches d'avant le 27 décembre 2026 ne portent pas l'adresse de leurs faits, tous du début
+    sources = {fact["text"]: fact["url"] for fact in facts.origin()}
     return {
         "id": row["id"], "title": row["title"], "printed": row["printed"], "when": when,
         "day": _day(when), "hour": _hour(when), "width": width, "height": height,
@@ -656,7 +658,33 @@ def voices():
 
 LABELS = {"papers": "ses journaux", "filters": "les mots écartés", "llm": "ses voix",
           "personality": "son caractère", "interval": "l'intervalle", "per_day": "les fiches par jour",
-          "position": "sa ville"}
+          "position": "sa ville", config.RENEW: "le renouvellement de ses faits",
+          config.RENEW_DAYS: "les jours entre deux renouvellements"}
+
+
+def _differing(one, other):
+    """Les réglages qui changent d'une version à l'autre. La date du dernier renouvellement n'en
+    est pas un, et ne recule pas."""
+    return [name for name in {**one, **other}
+            if one.get(name) != other.get(name) and name != config.RENEWED]
+
+
+def _renewal(form=None):
+    """Où en sont ses faits, en phrases, avec ce qui vient d'être saisi s'il faut le corriger."""
+    now = refresh.state()
+    at, told, since = _moment(now["at"]), now["told"], _hour(datetime.fromtimestamp(now["at"]))
+    many = "un jour" if now["days"] == 1 else f"{now['days']} jours"
+    said = {"": "Elle ne les a encore jamais renouvelés.",
+            "running": f"Elle les renouvelle depuis {since}. Cela prend quelques minutes, et ne se fait pas "
+                       "deux fois à la fois.",
+            "done": f"Le dernier renouvellement a réussi, {at} : {told}.",
+            "failed": f"Le dernier essai a échoué, {at} : {told.rstrip('.')}. Ses faits n'ont pas bougé."}
+    due = ("aucun, tant que c'est éteint" if not now["on"] else f"{many} après celui-ci"
+           if now["kind"] == "running" else _moment(now["next"].timestamp())
+           if now["next"] > datetime.now() else "dès que la machine se repose")
+    return {"running": now["kind"] == "running", "failed": now["kind"] == "failed", "said": said[now["kind"]],
+            "last": _moment(now["last"].timestamp()) if now["last"] else "aucun", "due": due,
+            "count": len(facts.collection()), "on": now["on"], "days": now["days"], **(form or {})}
 
 
 def _field(path, value):
@@ -693,7 +721,7 @@ def _typed(field, value, text):
     return found
 
 
-def _settings(wrong="", town="", towns=(), typed=None):
+def _settings(wrong="", town="", towns=(), typed=None, form=None):
     """La page des réglages, avec ce qui vient d'être saisi s'il y a quelque chose à corriger."""
     now, minutes = config.current(), f"{agent.interval():g}".replace(".", ",")
     live = [llm.PROVIDERS[one["id"]].name for one in llm.voices() if one["on"] and llm.key(one["id"])]
@@ -706,7 +734,7 @@ def _settings(wrong="", town="", towns=(), typed=None):
                                        + ("réécrit" if now.get("personality") else "d'origine"))]
     older = []
     for stamp, data in config.copies():
-        names = [name for name in {**now, **data} if now.get(name) != data.get(name)]
+        names = _differing(now, data)
         if names:
             older.append({"stamp": stamp, "when": _moment(stamp / 1e9),
                           "names": _listed([LABELS.get(name, name) for name in names])})
@@ -716,6 +744,7 @@ def _settings(wrong="", town="", towns=(), typed=None):
     page = render_template(
         "settings.html", wrong=wrong, fault=config.fault(), doors=doors, older=older, fields=fields,
         position=config.position(), town=town, towns=towns, typed=typed, misplaced=config.misplaced(),
+        renewal=_renewal(form), astray=form is not None, longest=config.DAYS[1],
         told="C'est retenu. Elle s'y tient dès maintenant." if "retenu" in request.args else "",
         fact=_scatter(1)[0])
     return page, 422 if wrong else 200
@@ -750,6 +779,31 @@ def town():
     return redirect(url_for("settings", retenu=1))
 
 
+@app.post("/reglages/faits")
+def renewal():
+    """Le renouvellement de ses faits : en marche ou non, et tous les combien."""
+    on, days = request.form.get("marche") == "1", request.form.get("jours", "").strip()[:6]
+    try:
+        config.check_days(number := int(days) if days.isdecimal() else 0)
+        config.adjust(**{config.RENEW: on, config.RENEW_DAYS: number})
+    except RuntimeError as exc:
+        return _settings(str(exc), form={"on": on, "days": days})
+    console.log("réglée : " + (f"ses faits se renouvellent tous les {f'{number} ' if number > 1 else ''}jours" if on else
+                               "ses faits ne se renouvellent plus d'eux-mêmes"))
+    return redirect(url_for("settings", retenu=1))
+
+
+@app.post("/reglages/faits/renouveler")
+def renew():
+    """Renouvelle ses faits tout de suite, à part : on peut lui demander une fiche pendant ce temps."""
+    token = refresh.start()          # pris ici : la page qui suit le voit déjà en cours
+    if token is None:
+        page, _ = _settings("Elle les renouvelle déjà. Attends qu'elle ait fini.", form={})
+        return page, 409
+    threading.Thread(target=refresh.run, args=(token,), daemon=True).start()
+    return redirect(url_for("settings", _anchor="faits"))
+
+
 @app.post("/reglages/reste")
 def rest():
     """Les réglages que le programme ne connaît pas."""
@@ -776,7 +830,7 @@ def back(stamp):
         console.log(f"réglages : retour à ceux qui valaient {_moment(stamp / 1e9)}")
         return redirect(url_for("settings", retenu=1))
     now = config.current()
-    names = [LABELS.get(name, name) for name in {**now, **data} if now.get(name) != data.get(name)]
+    names = [LABELS.get(name, name) for name in _differing(now, data)]
     return render_template(
         "confirm.html", title="Revenir en arrière ?", go="Y revenir", back="Ne rien changer", door="settings",
         text=f"Les réglages retenus {_moment(stamp / 1e9)} reviennent. Ce qui change : "

@@ -16,14 +16,13 @@ page (`web.py`).
 Une panne ne l'arrête jamais, car elle tournera seule sur un Raspberry Pi : réseau
 coupé, quota dépassé, imprimante endormie, elle le note et attend le cycle suivant.
 """
-import fcntl
 import os
 import sys
 import tempfile
 import time
 
-from machine import (ROOT, config, console, decider, field_note, generator, llm, memory, news,
-                     printer)
+from machine import (ROOT, claim, config, console, decider, field_note, generator, llm, memory,
+                     news, printer, refresh, taken)
 from machine.console import log
 
 INTERVAL, PER_DAY = 30.0, 12         # tant que personne n'a réglé autre chose
@@ -95,31 +94,19 @@ def run_once(args):
 def rest():
     """Attend le cycle suivant. L'intervalle est relu sans cesse : un réglage fait depuis
     la page vaut tout de suite, sans attendre la fin de l'ancien. Les journaux se relisent
-    pendant ce temps-là."""
+    et les faits se renouvellent pendant ce temps-là."""
     began = time.monotonic()
     memory.adjust(resting_since=time.time())
     while time.monotonic() - began < interval() * 60:
         news.refresh()
+        refresh.refresh()
         time.sleep(5)
 
 
-def _claim():
-    """Prend le jeton de la machine, le dossier du projet. None s'il est déjà pris."""
-    token = os.open(ROOT, os.O_RDONLY)
-    try:
-        fcntl.flock(token, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        return token
-    except BlockingIOError:
-        os.close(token)
-        return None
-
-
 def awake():
-    """Vrai si une machine tourne en ce moment, dans ce programme ou un autre."""
-    token = _claim()
-    if token is not None:
-        os.close(token)
-    return token is None
+    """Vrai si une machine tourne en ce moment, dans ce programme ou un autre. Son jeton est le
+    dossier du projet."""
+    return taken(ROOT)
 
 
 def main():
@@ -144,7 +131,7 @@ def main():
         run_once(args)
         return
 
-    if _claim() is None:
+    if claim(ROOT) is None:
         sys.exit("Une machine tourne déjà.")
     minutes = f"{interval():g}".replace(".", ",")
     log(f"éveillée : un cycle toutes les {minutes} min, {per_day()} fiches par jour au plus")

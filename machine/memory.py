@@ -3,12 +3,13 @@
 La mémoire de la machine : ses fiches, son journal et les nouvelles, dans une base SQLite.
 Ses réglages, eux, sont dans `config.json` (`config.py`).
 
-Quatre rôles :
+Cinq rôles :
   - garder l'historique (fiche complète, image archivée, imprimée ou non) ;
   - rappeler à la machine ce qu'elle a déjà fait, pour qu'elle cesse de tourner
     autour des mêmes images ;
   - relier la machine (`agent.py`) et sa page (`web.py`), qui tournent séparément ;
-  - garder les nouvelles que lit `news.py`, pour qu'il en reste sans réseau.
+  - garder les nouvelles que lit `news.py`, pour qu'il en reste sans réseau ;
+  - retenir où en était la source de chaque fait quand `refresh.py` l'a relue.
 
 Le contenu entier de chaque fiche est conservé : le rendu peut changer, la trace de
 ce qui a été créé reste.
@@ -56,6 +57,12 @@ CREATE TABLE IF NOT EXISTS feeds (
     failures INTEGER NOT NULL DEFAULT 0,
     etag     TEXT,
     modified TEXT
+);
+CREATE TABLE IF NOT EXISTS sources (
+    fact     TEXT PRIMARY KEY,
+    revision INTEGER,
+    passages TEXT,
+    gone     INTEGER NOT NULL DEFAULT 0
 );
 """
 
@@ -265,6 +272,23 @@ def news():
                         " ORDER BY COALESCE(published, seen) DESC, rowid DESC").fetchall()
     conn.close()
     return rows
+
+
+def sources():
+    """Ce qu'on sait de chaque fait relu : la révision de son article, l'empreinte des passages
+    qui en parlent, et s'il a été retiré."""
+    conn = connect()
+    rows = {row["fact"]: row for row in conn.execute("SELECT * FROM sources")}
+    conn.close()
+    return rows
+
+
+def settle_facts(rows):
+    """Retient l'état de plusieurs faits : [(fait, révision, empreinte, retiré)]."""
+    conn = connect()
+    with conn:
+        conn.executemany("INSERT OR REPLACE INTO sources VALUES (?, ?, ?, ?)", rows)
+    conn.close()
 
 
 def activity():

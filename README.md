@@ -113,6 +113,7 @@ Toutes les commandes se lancent depuis la racine du projet, environnement activ�
 | `python -m machine.memory` | les dernières fiches ; `--bilan` les compte |
 | `python -m machine.senses` | ce que la machine perçoit en ce moment |
 | `python -m machine.facts` | ce qu'elle pourrait affirmer en ce moment |
+| `python -m machine.refresh` | où en est le renouvellement de ses faits ; `--maintenant` le lance sans attendre |
 | `python -m machine.first_run` | demande la clé et la ville si elles manquent, vérifie l'installation ; `--ville` pour changer de ville |
 | `python -m machine.news` | les nouvelles qu'elle a lues, et l'état de chaque journal |
 | `python -m machine.calibration --imprimer` | mire : densités, traits, corps de texte |
@@ -162,7 +163,8 @@ python -m machine.web -a 0.0.0.0:8000
 - **Ses voix** : les modèles de langue qui écrivent pour elle, et dans quel ordre.
 - **Son caractère** : qui elle est, à quel rythme elle réfléchit, combien de fiches elle
   fait par jour.
-- **Ses réglages** : sa ville, tout ce que contient `config.json`, et les versions précédentes.
+- **Ses réglages** : sa ville, le renouvellement de ses faits, tout ce que contient `config.json`, et
+  les versions précédentes.
 
 Un réglage vaut tout de suite, sans relancer la machine, et se garde d'une fois sur l'autre.
 
@@ -257,11 +259,40 @@ pour le retirer. Les accents et les majuscules ne comptent pas.
 | `direct…` | un titre qui commence par là |
 | `… ?` | un titre qui finit par là |
 
+### Renouveler ses faits
+
+Son recueil de faits se réexamine tous les trente jours, tout seul, pendant le repos de la machine ou
+quand la page est ouverte. « Ses réglages » permet de l'interdire, de changer le nombre de jours, de 1
+à 365, et de le lancer tout de suite. Il y est dit quand a eu lieu le dernier, quand viendra le
+prochain, et comment le dernier s'est passé.
+
+- **Elle relit** l'article d'où vient chaque fait, s'il a changé depuis la dernière fois. Un fait que son
+  article contredit est remplacé par la phrase de l'article, ou retiré si elle ne tient pas sur une fiche.
+- **Elle cherche du neuf** dans « Le saviez-vous ? », la rubrique de Wikipédia : six faits au plus à la
+  fois, comparés à leur article avant d'entrer.
+- **Elle ne touche à rien** dans le doute : un fait dont l'article ne parle plus reste. Si un nombre qu'il
+  donne ne se trouve pas dans l'article, le journal demande de le vérifier à la main.
+
+Le modèle choisit et compare, il n'écrit pas : chaque phrase est recopiée de Wikipédia par le programme,
+qui vérifie qu'elle s'y trouve mot pour mot. Le journal dit ce qui est entré, corrigé ou parti. Un modèle
+se trompe parfois : sur six erreurs glissées exprès, celui du début en a vu quatre.
+
+Cela prend une dizaine de minutes la première fois, beaucoup moins ensuite, et ne se fait jamais deux
+fois en même temps. Une machine au repos attend d'avoir fini pour réfléchir de nouveau. Une panne laisse tout en l'état : elle réessaie le lendemain, ou quand on le lui demande.
+
+Trois réglages de `config.json` le gouvernent :
+
+| Réglage | Au départ | Effet |
+|---|---|---|
+| `FACTS_REFRESH_ENABLED` | `true` | `false` : seulement quand on le demande |
+| `FACTS_REFRESH_INTERVAL_DAYS` | `30` | le nombre de jours entre deux renouvellements |
+| `FACTS_LAST_REFRESH` | `null` | la date du dernier réussi, qu'elle écrit elle-même |
+
 ### Où vont les réglages
 
 Dans `config.json`, à la racine, que la page écrit : il n'y a pas à l'ouvrir. Il tient les
-journaux, les mots écartés, les voix, le caractère, l'intervalle, les fiches par jour et la ville ; les
-options `-i` et `--par-jour` de la machine y écrivent aussi. Seuls les clés et le mot de passe restent
+journaux, les mots écartés, les voix, le caractère, l'intervalle, les fiches par jour, la ville et le
+renouvellement des faits ; les options `-i` et `--par-jour` de la machine y écrivent aussi. Seuls les clés et le mot de passe restent
 dans `.env`. Il est propre à chaque machine et n'est pas publié. La première fois, il est créé d'après
 `machine/defaults.json` ; ensuite il fait seul autorité, et une mise à jour du programme n'y touche
 jamais. Le copier d'un ordinateur à l'autre emporte tous les réglages, ville comprise, mais pas les
@@ -325,6 +356,7 @@ chiffre ou un nom propre est écarté.
 | Information | Source |
 |---|---|
 | des faits et des citations vérifiés un par un | `machine/facts.json`, avec l'adresse de chaque source |
+| des anecdotes, que la machine ajoute à ces faits (partie 5) | « Le saviez-vous ? », de [Wikipédia](https://fr.wikipedia.org/) (CC BY-SA 4.0) |
 | des titres de presse, avec leur date | les flux RSS du Monde, de L'Équipe, du Parisien, de Courrier international, de RFI, de France 24, et ceux qu'on ajoute (partie 5) |
 | un événement du même jour, une autre année ; le jour républicain | [Wikipédia](https://fr.wikipedia.org/) ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.fr)) |
 | l'origine du mot géant | [Wiktionnaire](https://fr.wiktionary.org/) (CC BY-SA 4.0) |
@@ -335,6 +367,13 @@ chiffre ou un nom propre est écarté.
 **Ajouter un fait** : une entrée de plus dans `machine/facts.json`, 140 caractères au plus, avec
 sa source et l'adresse où la vérifier. `python -m tests.test_facts` contrôle la forme ; la
 vérité, elle, se vérifie à la main.
+
+Ce fichier-là est celui du début : il est publié, et le programme n'y écrit jamais. Dès qu'un
+renouvellement change quelque chose, la machine en tire le sien, `facts.json`, à la racine, de même
+forme, et ne se sert plus que de lui ; les dix versions précédentes restent à côté, de `facts.json.1`
+à `facts.json.10`. Un fait ajouté à celui du début y entre au renouvellement suivant. On peut aussi
+retoucher le sien : abîmé, il n'est pas écrasé, ceux du début servent en attendant, et « Ses réglages »
+dira ce qui cloche au renouvellement suivant. Le supprimer rend ceux du début.
 
 **Les nouvelles** passent devant le reste : elles font la moitié de ce qu'on propose au
 modèle, à qui l'on demande de s'en servir, et deux tiers des faits semés sur la page, où elles
@@ -361,9 +400,10 @@ personnel, c'est à chacun d'en juger ; pour s'en passer, mettre le journal en p
 
 Open-Meteo reçoit la position arrondie au dixième de
 degré, une dizaine de kilomètres. Wikipédia et le Wiktionnaire reçoivent la date et le
-mot géant. Le fournisseur du modèle, Mistral au départ, reçoit les relevés, des titres de presse et
-les titres des fiches passées ; avec plusieurs voix en service, chacun de ceux qui prennent la parole
-les reçoit, et OpenRouter les confie à d'autres. La position n'y est pas, mais les heures du soleil et les journaux de la région la
+mot géant, et voient quels articles elle relit quand elle renouvelle ses faits. Le fournisseur du
+modèle, Mistral au départ, reçoit les relevés, des titres de presse, les titres des fiches passées et,
+lors d'un renouvellement, ses faits avec des extraits de leurs articles ; avec plusieurs voix en
+service, chacun de ceux qui prennent la parole les reçoit, et OpenRouter les confie à d'autres. La position n'y est pas, mais les heures du soleil et les journaux de la région la
 laissent deviner. Ils s'impriment aussi sur la fiche et s'affichent sur la page : y penser avant
 d'en publier une image.
 
@@ -382,6 +422,7 @@ d'en publier une image.
 | `No module named 'machine'` | commande lancée hors de la racine du projet |
 | `aucune voix en service n'a de clé et de modèle` | pas encore de clé : relancer l'installation, elle la demandera ; ou un fournisseur a sa clé mais n'est pas en service, sur « Ses voix » |
 | `aucune voix n'a répondu` | chacune dit pourquoi, à la suite |
+| `ses faits restent tels quels` | le renouvellement a échoué, la raison suit ; rien n'est perdu, elle réessaiera le lendemain |
 | `le serveur a répondu 401` | clé fausse ou retirée, dans `.env` |
 | `le serveur a répondu 402` | crédit insuffisant chez ce fournisseur |
 | `le serveur a répondu 403` | modèle absent de l'abonnement : « Essayer » en montre un qui répond |
@@ -409,6 +450,7 @@ machine/           le programme
   generator.py       écrire les rêves
   llm.py             parler aux modèles de langue, et passer de l'un à l'autre
   facts.py           rassembler les faits, dont facts.json
+  refresh.py         les renouveler
   news.py            lire les journaux
   config.py          garder les réglages, d'après defaults.json la première fois
   senses.py          percevoir le ciel, la lune, son corps
@@ -423,7 +465,8 @@ sample_artifact.json   la fiche d'exemple
 ```
 
 À côté, hors de git, car propres à chaque machine : `artifacts.db` (sa mémoire), `art/` (ses images),
-`config.json` et ses copies (ses réglages, dont sa ville), `.env` (ses clés), `venv/` et `install.log`.
+`config.json` et ses copies (ses réglages, dont sa ville), `facts.json` et ses copies (ses faits, une
+fois renouvelés), `.env` (ses clés), `venv/` et `install.log`.
 
 ## Licence
 

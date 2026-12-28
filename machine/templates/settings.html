@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% import "pieces.html" as p %}
 {% block title %}Ses réglages{% endblock %}
+{% block pause %}{{ 5 if renewal.running else 30 }}{% endblock %}
 {% block main %}
 <header class="tete">
   <h1>Ses réglages</h1>
@@ -22,7 +23,7 @@
   <h2>Sa ville</h2>
   <p class="phrase"><label for="ville">Elle regarde le ciel de</label>
     <input id="ville" class="large" name="ville" value="{{ town or position }}" size="18" maxlength="100" autocomplete="off" placeholder="nulle part" aria-describedby="ciel"></p>
-  {% if wrong and typed is none %}<p id="reponse" class="pres" role="alert">{{ wrong|fr }}</p>
+  {% if wrong and typed is none and not astray %}<p id="reponse" class="pres" role="alert">{{ wrong|fr }}</p>
   {% elif towns %}
   <p id="reponse" class="pres" role="status">Laquelle ?</p>
   <ul class="villes">
@@ -36,6 +37,25 @@
 </form>
 
 {{ p.fact(fact) }}
+
+<form class="reglages" id="faits" method="post" action="{{ url_for('renewal') }}#reponse">
+  <h2>Ses faits</h2>
+  <p class="phrase"><input type="checkbox" id="marche" name="marche" value="1"{{ ' checked' if renewal.on }}>
+    <label for="marche">Elle renouvelle ses faits</label> <label for="jours">tous les</label>
+    <input id="jours" name="jours" value="{{ renewal.days }}" inputmode="numeric" size="3" maxlength="3" required aria-describedby="methode"> jours.</p>
+  {% if wrong and astray %}<p id="reponse" class="pres" role="alert">{{ wrong|fr }}</p>{% endif %}
+  <p id="methode">De 1 à {{ longest }}. Elle relit l’article dont vient chaque fait, corrige ou retire ceux qu’il contredit, et en prend de nouveaux dans « Le saviez-vous ? », la rubrique de Wikipédia. Le modèle choisit, il n’écrit rien : chaque phrase est recopiée.</p>
+  <p class="gestes"><button>Retenir</button></p>
+  <div id="renouvellement" data-vif aria-live="polite">
+    <p{% if renewal.failed %} data-panne{% endif %}>{{ renewal.said|fr }}</p>
+    <dl>
+      <dt>Elle en a</dt><dd>{{ renewal.count }}</dd>
+      <dt>Dernier renouvellement réussi</dt><dd>{{ renewal.last|fr }}</dd>
+      <dt>Prochain</dt><dd>{{ renewal.due|fr }}</dd>
+    </dl>
+    <p class="gestes"><button class="petit" formaction="{{ url_for('renew') }}#faits" formnovalidate{{ ' disabled' if renewal.running }}>{{ 'renouvellement en cours' if renewal.running else 'renouveler maintenant' }}</button></p>
+  </div>
+</form>
 
 {% if fields or misplaced %}
 <form class="reglages" method="post" action="{{ url_for('rest') }}#reponse">

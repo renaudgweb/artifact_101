@@ -11,7 +11,7 @@ de courant ne laisse pas un fichier à moitié écrit. Abîmé par une retouche 
 pas écrasé : on suit la dernière configuration lisible, et la page dit ce qui cloche.
 
 Avant chaque changement, la version en place est gardée à côté, sous le nom de `config.json.1` ;
-les dix dernières restent, pour y revenir.
+les dix dernières restent, pour y revenir. `facts.json` s'écrit de la même façon (`store()`).
 """
 import fcntl
 import json
@@ -20,6 +20,7 @@ import re
 import shutil
 from contextlib import contextmanager
 from copy import deepcopy
+from datetime import datetime
 from functools import lru_cache
 from unicodedata import combining, normalize
 from urllib.parse import urlsplit
@@ -45,8 +46,12 @@ PLACES = {"title": "dans le titre", "all": "dans le titre, le résumé ou la rub
 NAME_MAX, URL_MAX, WORD_MAX = 40, 500, 60
 PAPERS_MAX, FEEDS_MAX, FILTERS_MAX, WORDS_MAX = 60, 5, 20, 500
 MINUTES = 15, 1440
+# le renouvellement des faits (`refresh.py`) : en marche ou non, tous les combien, et le dernier
+RENEW, RENEW_DAYS, RENEWED = "FACTS_REFRESH_ENABLED", "FACTS_REFRESH_INTERVAL_DAYS", "FACTS_LAST_REFRESH"
+DAYS = 1, 365
 # ce que le programme connaît ; le reste d'un fichier est gardé, et montré tel quel
-KNOWN = {"papers", "filters", "llm", "personality", "interval", "per_day", "position"}
+KNOWN = {"papers", "filters", "llm", "personality", "interval", "per_day", "position", RENEW,
+         RENEW_DAYS, RENEWED}
 _SECRET = re.compile(r"(?<![a-z])(cle|key|secret|token|password|mot_?de_?passe)s?(?![a-z])")
 
 _seen = {"stamp": None, "data": None, "fault": "", "adopted": None}
@@ -169,6 +174,12 @@ def check_position(text):
         raise RuntimeError("Une position s'écrit « 45.4,4.4 » : la latitude, puis la longitude.")
 
 
+def check_days(days):
+    """Le nombre de jours entre deux renouvellements des faits."""
+    if type(days) is not int or not DAYS[0] <= days <= DAYS[1]:
+        raise RuntimeError(f"Ses faits se renouvellent tous les {DAYS[0]} à {DAYS[1]} jours, en jours entiers.")
+
+
 CHECKS = {"papers": (check_paper, PAPERS_MAX), "filters": (check_filter, FILTERS_MAX),
           "llm": (check_voice, 60)}
 
@@ -186,6 +197,13 @@ def _check(data):
                        ("position", str)):
         if not isinstance(data.get(name, kind() if callable(kind) else 0), kind):
             raise RuntimeError(f"« {name} » est mal écrit.")
+    # venus plus tard : absents ou vides, ils valent ceux du début
+    if not isinstance(data.get(RENEW), (bool, type(None))):
+        raise RuntimeError(f"« {RENEW} » vaut true ou false.")
+    if data.get(RENEW_DAYS) is not None:
+        check_days(data[RENEW_DAYS])
+    if data.get(RENEWED) is not None:
+        datetime.fromisoformat(data[RENEWED])
 
 
 # --------------------------------------------------------------------------
@@ -231,27 +249,36 @@ def _load():
     return _seen["data"]
 
 
-def _keep_copy():
+def _keep_copy(path):
     """Met de côté la version en place, et pousse les autres d'un rang."""
-    if os.path.exists(PATH) and not _seen["fault"]:
+    if os.path.exists(path):
         for rank in range(COPIES - 1, 0, -1):
-            if os.path.exists(f"{PATH}.{rank}"):
-                os.replace(f"{PATH}.{rank}", f"{PATH}.{rank + 1}")
-        shutil.copy2(PATH, PATH + ".1")              # sa date dit de quand elle est
-        os.chmod(PATH + ".1", 0o600)
+            if os.path.exists(f"{path}.{rank}"):
+                os.replace(f"{path}.{rank}", f"{path}.{rank + 1}")
+        shutil.copy2(path, path + ".1")              # sa date dit de quand elle est
+        os.chmod(path + ".1", 0o600)
 
 
-def _write(data):
-    _keep_copy()
-    path = PATH + ".tmp"
-    with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w",
+def store(path, data, check, keep=True):
+    """Remplace un fichier JSON d'un seul coup. Le nouveau s'écrit à côté, se relit et passe par
+    `check` ; alors seulement l'ancien est mis de côté et cède la place."""
+    beside = path + ".tmp"
+    with open(os.open(beside, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w",
               encoding="utf-8") as fh:
         os.fchmod(fh.fileno(), 0o600)        # la position ne regarde que son propriétaire
         json.dump(data, fh, ensure_ascii=False, indent=1)
         fh.write("\n")
         fh.flush()
         os.fsync(fh.fileno())
-    os.replace(path, PATH)
+    with open(beside, encoding="utf-8") as fh:
+        check(json.load(fh))
+    if keep:
+        _keep_copy(path)
+    os.replace(beside, path)
+
+
+def _write(data):
+    store(PATH, data, _check, keep=not _seen["fault"])
     _load()                  # ce qu'on vient d'écrire est la dernière configuration lisible
 
 
@@ -320,12 +347,15 @@ def copies():
 
 
 def go_back(stamp):
-    """Revient à une version précédente. Celle en place est gardée : on peut se raviser."""
+    """Revient à une version précédente. Celle en place est gardée : on peut se raviser. La date
+    du dernier renouvellement des faits, elle, ne recule pas : il a bien eu lieu."""
     fault()
     with _lock():
         data = dict(copies()).get(stamp)
         if data is None:
             raise RuntimeError("Cette version n'est plus là.")
+        if (last := (_load() or {}).get(RENEWED)) != data.get(RENEWED):
+            data = {**data, RENEWED: last}
         _spare()
         _write(data)
 
@@ -428,6 +458,12 @@ def position():
     """Où se trouve la machine, « latitude,longitude » : à défaut, la ville de `defaults.json`.
     Laissée vide, elle se passe du ciel."""
     return setting("position", origin()["position"])
+
+
+def renewed():
+    """Quand les faits ont été renouvelés pour la dernière fois, ou None."""
+    last = setting(RENEWED, "")
+    return datetime.fromisoformat(last).astimezone().replace(tzinfo=None) if last else None
 
 
 def adjust(**values):

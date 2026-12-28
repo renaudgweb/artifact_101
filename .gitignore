@@ -151,3 +151,6 @@ art/
 generated_artifact.json
 artifact_card.png
 calibration.png
+
+# le recueil de faits de cette machine ; celui du début est dans machine/
+/facts.json*

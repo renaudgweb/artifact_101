@@ -1,5 +1,8 @@
 {
  "position": "45.4,4.4",
+ "FACTS_REFRESH_ENABLED": true,
+ "FACTS_REFRESH_INTERVAL_DAYS": 30,
+ "FACTS_LAST_REFRESH": null,
  "llm": [
   {
    "id": "mistral",

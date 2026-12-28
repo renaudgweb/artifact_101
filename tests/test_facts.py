@@ -8,6 +8,7 @@ Wikipédia et du Wiktionnaire sont lus sans contresens.
 
     python -m tests.test_facts
 """
+import json
 import os
 import re
 import tempfile
@@ -15,7 +16,7 @@ import urllib.error
 from datetime import datetime
 from unicodedata import normalize
 
-from machine import config, facts, field_note, memory, news
+from machine import config, facts, memory, news
 from machine.generator import Artifact, Passage, _listing
 
 CONTEXT = {
@@ -27,16 +28,29 @@ CONTEXT = {
 
 
 def test_collection():
-    known = facts.collection()
-    assert len({fact["text"] for fact in known}) == len(known), "fait en double"
-    drawable = field_note._true(24).coverage
-    for fact in known:
-        text = fact["text"]
-        assert set(fact) <= {"figure", "text", "source", "url"}, fact
-        assert fact["source"] and fact["url"].startswith("https://"), f"sans source : {text}"
-        assert len(text) <= 140 and text[-1] in ".?!»", text
-        shown = field_note.french(fact.get("figure", "") + text + fact["source"])
-        assert {ord(c) for c in shown} <= drawable, f"caractère absent : {text}"
+    known = facts.origin()
+    facts.check(known)
+    good = known[0]
+    for flaw, why in ((dict(good, text="x" * 140 + "."), "trop long"), (dict(good, text="Sans point"), "inachevé"),
+                      (dict(good, text=""), "trop long"), (dict(good, url="http://a"), "source"),
+                      (dict(good, source=""), "source"), (dict(good, text="Un crabe \U0001f980."), "écrire"),
+                      (dict(good, neuf="x"), "forme"), (dict(good, figure=12), "forme"), ("mot", "forme"),
+                      ({"text": "Un crabe."}, "forme")):
+        assert why in facts.flaw(flaw), flaw
+    for wrong in ([], {}, None, known + [good], known + [dict(good, text="Sans point")]):
+        try:
+            facts.check(wrong)
+        except RuntimeError:
+            continue
+        raise AssertionError(f"accepté : {str(wrong)[-80:]}")
+
+    # ceux du début servent tant que cette machine n'a pas les siens
+    facts.PATH = os.path.join(tempfile.mkdtemp(), "facts.json")
+    assert facts.collection() == known
+    with open(facts.PATH, "w", encoding="utf-8") as fh:
+        json.dump([good], fh)
+    assert facts.collection() == [good] and facts.origin() == known
+    os.remove(facts.PATH)
 
     # une note se vante de compter ses propres e
     perec = next(fact["text"] for fact in known if "vingt" in fact["text"] and "Perec" in fact["text"])

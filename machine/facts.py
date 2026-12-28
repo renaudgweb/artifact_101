@@ -11,7 +11,8 @@ rédigé, et s'imprime tel quel avec sa source :
                          ceux qu'écartent les mots de `config.py`
     un jour comme lui    l'éphéméride de Wikipédia
     le mot géant         son étymologie, au Wiktionnaire
-    `facts.json`         des faits et des citations vérifiés un par un
+    `facts.json`         des faits et des citations : ceux du début, vérifiés un par un, et
+                         ceux que `refresh.py` y ajoute, recopiés de Wikipédia
 
 Le modèle choisit de quoi partir, il ne réécrit rien. Sans réseau, il reste l'instant,
 les nouvelles déjà lues et `facts.json`.
@@ -29,10 +30,12 @@ from datetime import datetime, timedelta
 from itertools import cycle, islice, zip_longest
 from unicodedata import normalize
 
-from machine import config, console, memory, news, senses
-from machine.field_note import HOLLOW, span
+from machine import ROOT, config, console, memory, news, senses
+from machine.field_note import HOLLOW, _true, french, span
 
-PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "facts.json")
+# le recueil du début, publié avec le programme, et celui de cette machine, qui se renouvelle
+ORIGIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "facts.json")
+PATH = os.path.join(ROOT, "facts.json")
 MONTHS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août",
           "septembre", "octobre", "novembre", "décembre")
 
@@ -324,9 +327,54 @@ def headlines(count, avoid=()):
 # le choix
 # --------------------------------------------------------------------------
 
-def collection():
-    with open(PATH, encoding="utf-8") as fh:
+def origin():
+    """Les faits du début, vérifiés à la main. Le programme n'y écrit jamais."""
+    with open(ORIGIN, encoding="utf-8") as fh:
         return json.load(fh)
+
+
+def own():
+    """Les faits de cette machine. FileNotFoundError si rien n'a encore été renouvelé ; ValueError
+    ou RuntimeError si une retouche à la main les a abîmés."""
+    with open(PATH, encoding="utf-8") as fh:
+        ones = json.load(fh)
+    check(ones)
+    return ones
+
+
+def collection():
+    """Les faits où puiser : les siens, ou ceux du début. Des faits abîmés n'arrêtent pas la
+    machine ; le renouvellement suivant le signale, et n'y touche pas."""
+    try:
+        return own()
+    except (FileNotFoundError, ValueError, RuntimeError):
+        return origin()
+
+
+def flaw(fact):
+    """Ce qui empêche un fait d'entrer dans le recueil, ou chaîne vide."""
+    if (not isinstance(fact, dict) or not {"text", "source", "url"} <= set(fact) <= {
+            "figure", "text", "source", "url"} or not all(isinstance(v, str) for v in fact.values())):
+        return "il n'a pas la bonne forme"
+    if not fact["source"] or not fact["url"].startswith("https://"):
+        return "il n'a pas de source"
+    if not 0 < len(fact["text"]) <= news.LONGEST or fact["text"][-1] not in ".?!»":
+        return "il est trop long, ou inachevé"
+    shown = french(fact.get("figure", "") + fact["text"] + fact["source"])
+    if not {ord(c) for c in shown} <= _true(24).coverage:
+        return "l'imprimante ne sait pas l'écrire"
+    return ""
+
+
+def check(ones):
+    """Lève une RuntimeError si ce recueil ne peut pas servir."""
+    if not isinstance(ones, list) or not ones:
+        raise RuntimeError("le recueil de faits est vide")
+    for fact in ones:
+        if why := flaw(fact):
+            raise RuntimeError(f"un fait ne convient pas, {why} : {fact}")
+    if len({fact["text"] for fact in ones}) < len(ones):
+        raise RuntimeError("un fait figure deux fois dans le recueil")
 
 
 def gather(context, avoid=()):

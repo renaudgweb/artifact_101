@@ -65,6 +65,12 @@ def test_file():
     config.put("filters", {**LIST, "name": "Nouvelle"})
     assert config.filters()[-1]["id"] != "nouvelle", "ce serait l'adresse de la page d'ajout"
 
+    # le renouvellement des faits : réglé d'avance, sous les noms publiés dans le README
+    assert [first[name] for name in ("FACTS_REFRESH_ENABLED", "FACTS_REFRESH_INTERVAL_DAYS", "FACTS_LAST_REFRESH")
+            ] == [True, 30, None] and config.renewed() is None
+    by_hand(FACTS_REFRESH_ENABLED=None, FACTS_REFRESH_INTERVAL_DAYS=None, FACTS_LAST_REFRESH=None)
+    assert "FACTS_REFRESH_ENABLED" not in on_disk() and not config.fault(), "un fichier d'avant se lit tel quel"
+
     # une mise à jour change l'origine, jamais ce qui est réglé
     config.drop("papers", "rfi")
     config.adjust(interval=7.5, per_day=0, personality="Tu es un phare.")
@@ -111,6 +117,11 @@ def test_damage():
     # tous de tailles différentes : écrits coup sur coup, ils ont parfois la même date
     for text in ('{\n"papers": [\n', "[]", "{ }", '"mot"', "", json.dumps({**good, "per_day": "mille"}),
                  json.dumps({**good, "position": [52.5, 13.4]}),
+                 json.dumps({**good, "FACTS_REFRESH_ENABLED": "oui"}), json.dumps({**good, "FACTS_REFRESH_ENABLED": 1}),
+                 json.dumps({**good, "FACTS_REFRESH_INTERVAL_DAYS": 0}),
+                 json.dumps({**good, "FACTS_REFRESH_INTERVAL_DAYS": True}),
+                 json.dumps({**good, "FACTS_REFRESH_INTERVAL_DAYS": 30.5}),
+                 json.dumps({**good, "FACTS_LAST_REFRESH": "hier"}), json.dumps({**good, "FACTS_LAST_REFRESH": 1767000000}),
                  json.dumps({**good, "papers": [{"id": "x"}]}), json.dumps({**good, "filters": "mots"}),
                  json.dumps({**good, "papers": good["papers"] * 2}),
                  json.dumps({**good, "llm": good["llm"] * 2}), json.dumps({**good, "llm": {"id": "mistral"}}),
@@ -209,6 +220,12 @@ def test_copies():
     assert not config.fault() and agent.per_day() == 5 and len(config.copies()) == 9
     with open(config.PATH + ".abime", encoding="utf-8") as fh:
         assert fh.read() == "["
+
+    # revenir en arrière ne fait pas oublier que les faits ont été renouvelés depuis
+    config.adjust(FACTS_LAST_REFRESH="2026-12-28T10:00:00", FACTS_REFRESH_INTERVAL_DAYS=7)
+    config.go_back(config.copies()[0][0])
+    assert on_disk()["FACTS_REFRESH_INTERVAL_DAYS"] == 30 and agent.per_day() == 5
+    assert on_disk()["FACTS_LAST_REFRESH"] == "2026-12-28T10:00:00"
 
 
 def test_unknown():

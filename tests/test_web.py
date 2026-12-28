@@ -10,11 +10,12 @@ import json
 import os
 import re
 import tempfile
+import threading
 import time
 from types import SimpleNamespace
 
 from machine import (agent, config, console, decider, facts, field_note, generator, llm,
-                     memory, news, printer, senses, web)
+                     claim, memory, news, printer, refresh, ROOT, senses, web)
 
 HOME = "http://localhost"
 
@@ -310,6 +311,84 @@ def settings(client, ok):
         assert client.post(path, headers={"Origin": "http://piege.example.com"}).status_code == 403, path
 
 
+def renewal(client, ok):
+    """Ses faits : on règle leur renouvellement, on le lance, on en suit l'état."""
+    def post(path="", code=302, **data):
+        page = client.post("/reglages/faits" + path, data=data, headers=ok)
+        assert page.status_code == code, (path, data, page.status_code, page.text)
+        return re.sub("[\u202f\u00a0]", " ", page.text)
+
+    def section(page=""):
+        page = re.sub("[\u202f\u00a0]", " ", page or client.get("/reglages").text)
+        return re.search(r'<form class="reglages" id="faits".*?</form>', page, re.S)[0]
+
+    def on_disk():
+        config._seen.update(stamp=None, data=None)           # comme après un redémarrage
+        with open(config.PATH, encoding="utf-8") as fh:
+            data = json.load(fh)
+        assert (refresh.days(), refresh.state()["on"]) == (data[config.RENEW_DAYS], data[config.RENEW])
+        return data[config.RENEW], data[config.RENEW_DAYS]
+
+    told = section()
+    assert "encore jamais renouvelés" in told and 'value="30"' in told and "checked" in told, told
+    assert "dès que la machine se repose" in told and "disabled" not in told
+
+    # réglé, retenu ; une saisie fausse s'explique ici, reste affichée, et n'enregistre rien
+    post(marche="1", jours="7")
+    assert on_disk() == (True, 7)
+    for wrong in ("0", "366", "-3", "2,5", "vite", ""):
+        page = section(post(code=422, marche="1", jours=wrong))
+        assert "tous les 1 à 365 jours" in page and page.count('role="alert"') == 1 and f'value="{wrong}"' in page, wrong
+    assert on_disk() == (True, 7)
+    post(jours="45")
+    assert on_disk() == (False, 45)
+    told = section()
+    assert "checked" not in told and "tant que c’est éteint" in told and "disabled" not in told, "à la main, si"
+
+    # lancé à la main, même éteint ; un second clic est refusé, et le bouton ne répond plus
+    began, begun, go = [], threading.Event(), threading.Event()
+
+    def renew():
+        began.append(1)
+        begun.set()
+        assert go.wait(20)
+        if len(began) == 2:
+            raise RuntimeError("Mistral se repose")
+        config.adjust(**{config.RENEWED: "2026-12-28T10:12:00"})
+        return "62 gardés, 1 corrigé, 0 retiré, 4 ajoutés"
+
+    def finished():
+        for _ in range(200):
+            if refresh.state()["kind"] != "running":
+                return section()
+            time.sleep(0.02)
+        raise AssertionError("le renouvellement ne finit pas")
+
+    refresh._renew = renew
+    assert client.post("/reglages/faits/renouveler", headers=ok).location == "/reglages#faits"
+    told = section()
+    assert re.search(r"renouvelle depuis \d+ h \d\d\. Cela", told) and "aucun, tant" in told and re.search(r"<button[^>]*formaction[^>]* disabled>", told), told
+    assert 'data-pause="5"' in client.get("/reglages").text
+    page = post("/renouveler", 409)
+    assert begun.wait(20)
+    assert "Elle les renouvelle déjà" in page and len(began) == 1
+    assert client.get("/").status_code == 200 and not web._busy.locked(), "le reste de la page répond"
+    go.set()
+    told = finished()
+    assert "a réussi" in told and "62 gardés, 1 corrigé" in told and "28 décembre" in told, told
+    assert "disabled" not in told
+
+    # une panne se dit, et la date du dernier succès ne bouge pas
+    post("/renouveler")
+    told = finished()
+    assert "a échoué" in told and "Mistral se repose" in told and "à 10 h 12" in told and "data-panne" in told, told
+    assert config.renewed().minute == 12 and len(began) == 2
+    # cette date n'est pas un réglage : elle ne se propose pas comme un retour en arrière
+    assert not any(web._differing(data, {**data, config.RENEWED: None}) for _, data in config.copies())
+    for path in ("/reglages/faits", "/reglages/faits/renouveler"):
+        assert client.post(path, headers={"Origin": "http://piege.example.com"}).status_code == 403, path
+
+
 def password(client, ok):
     """Avec un mot de passe, tout ce qui règle le demande ; voir et demander une fiche, non."""
     with open(config.ENV, "a", encoding="utf-8") as fh:
@@ -322,7 +401,8 @@ def password(client, ok):
     # toute porte qui écrit est fermée, sauf celles qu'on a voulu laisser ouvertes
     doors = [rule for rule in web.app.url_map.iter_rules() if "POST" in rule.methods]
     assert {rule.endpoint for rule in doors} - web.FREE >= {
-        "character", "paper", "words", "pause", "remove", "origin", "voices", "town", "rest", "back"}
+        "character", "paper", "words", "pause", "remove", "origin", "voices", "town", "rest", "back",
+        "renewal", "renew"}
     pause, web.time.sleep = time.sleep, lambda _: None
     for rule in doors:
         if rule.endpoint not in web.FREE:
@@ -344,14 +424,16 @@ def main():
     folder = tempfile.mkdtemp()
     memory.DB_PATH, config.PATH, config.ENV = (
         os.path.join(folder, name) for name in ("essai.db", "config.json", ".env"))
-    memory.ART_DIR = os.path.join(folder, "art")
+    memory.ART_DIR, facts.PATH, refresh.TOKEN = (
+        os.path.join(folder, name) for name in ("art", "facts.json", "jeton"))
+    open(refresh.TOKEN, "w").close()
     for name in ("MOT_DE_PASSE", *(one.variable for one in llm.PROVIDERS.values())):
         os.environ.pop(name, None)
     with open(config.ENV, "w", encoding="utf-8") as fh:
         fh.write("MISTRAL_API_KEY=clé-secrète\nOPENAI_API_KEY=autre-secrète\nOPENROUTER_API_KEY=secrète\n")
     sky = {"lever_du_soleil": "08:16", "coucher_du_soleil": "15:55"}
     senses.perceive = lambda: sky
-    news.refresh = lambda: None
+    news.refresh = refresh.refresh = lambda: None
     console.keep = memory.note
     client = web.app.test_client()
 
@@ -457,12 +539,13 @@ def main():
     readings(client, ok)
     voices(client, ok)
     settings(client, ok)
+    renewal(client, ok)
     password(client, ok)
 
     # la machine se voit depuis la page, et ne se lance pas deux fois
     assert web._next_question()[0] == "asleep"
-    token = agent._claim()
-    assert agent.awake() and agent._claim() is None
+    token = claim(ROOT)
+    assert agent.awake() and claim(ROOT) is None
     memory.adjust(resting_since=time.time())
     assert web._next_question()[0] == "resting"
     memory.adjust(resting_since=None)
